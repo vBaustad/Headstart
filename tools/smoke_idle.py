@@ -132,7 +132,9 @@ EACH = """
     end
     local list = {}
     local function Key(k) list[#list + 1] = { k, function() db[k] = true end, function() db[k] = false end } end
-    for k in pairs(T.STARTS_OFF) do if k ~= "xpbar" then Key(k) end end
+    for k in pairs(T.STARTS_OFF) do if k ~= "xpbar" and k ~= "showSplits" then Key(k) end end
+    -- (the splits box is each character's own since 2026-11-29: switched as the settings do it, not in the account's table)
+    list[#list + 1] = { "showSplits", function() T:ShowSplits(true) end, function() T:ShowSplits(false) end }
     for _, k in ipairs({ "moveBag", "moveReagentBag" }) do Key(k) end
     for _, k in ipairs({ "camp", "flightTimer", "remindTrainer", "remindTalents", "durability",
         "skipCinematic", "minimapButton" }) do

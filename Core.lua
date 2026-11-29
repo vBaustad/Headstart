@@ -281,9 +281,34 @@ end
 -- unlocked preview; here it is never reached.)
 local SETTLED = { campLocked = true, trinketBarLocked = true, flightFace = true }
 
+-- Switches that are each character's own, kept in YippSetupCharDB (saved per character): the level splits box (the
+-- owner, 2026-11-29: switched on for a levelling paladin, it came on for the rogue at 60 too). A character that hasn't
+-- chosen takes what the account had before, once and for good - but only while it is still levelling (below 60): a
+-- character at 60 starts with it off. Not before the login, when the level may not be known yet.
+local PER_CHAR = { showSplits = true }
+local MAX_LEVEL = 60
+
+local function CharOption(key)
+    local char = YippSetupCharDB
+    if type(char) ~= "table" then char = {} YippSetupCharDB = char end
+    if char[key] == nil and YippRouteDB[key] ~= nil and YR.partsReady then
+        local level = UnitLevel("player") or 0
+        if level > 0 then char[key] = YippRouteDB[key] ~= false and level < MAX_LEVEL end
+    end
+    return char[key]
+end
+
+--- A switch that is each character's own (PER_CHAR), set for this character.
+function YR.SetCharOption(key, on)
+    local char = YippSetupCharDB
+    if type(char) ~= "table" then char = {} YippSetupCharDB = char end
+    char[key] = on and true or false
+end
+
 --- An option as you set it (or its default), whatever the main switch says: what the settings show.
 function YR.OptionSet(key)
-    local v = YippRouteDB[key]
+    local v
+    if PER_CHAR[key] then v = CharOption(key) else v = YippRouteDB[key] end
     if v == nil or SETTLED[key] then return YR.OptionDefault(key) end
     return v ~= false
 end

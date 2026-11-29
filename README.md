@@ -39,7 +39,7 @@ Hold Shift as an invite comes to decide yourself that time.
 - **Quest item buttons:** the rewards quests gave you that you use - Really Sticky Glue, a Sprouted Frond - as buttons on screen, with their cooldowns, so they needn't go on your bars.
 - **Quest mob markers:** a sword on the nameplates of the enemies your quests still need - to kill, or for what they drop.
 - **XP bar** with rested and quest experience, XP an hour and time to level.
-- **Level splits:** your time at each level and in total against your best run - any run, your class, your class and race, or one run you pick - with XP an hour and time to level (QoL, Splits & travel).
+- **Level splits:** your time at each level and in total against your best run - any run, your class, your class and race, or one run you pick - with XP an hour and time to level, on or off for each character (QoL, Splits & travel).
 - **Camp icon** lit near a camp or while its buff runs, and a **flight timer** while you fly.
 - **World marker:** your map pin shown in the world - a mark and how far it is, with an arrow at the screen's edge while it is behind you, within a distance you set. Put one with Ctrl+click on the world map, or `/headstart way 45 62`. With RestedXP it follows the guide: a pin where RestedXP's arrow points, the step you're on. Or pick the game's own yellow diamond for the same spot; one at a time.
 - **Loot feed** and a loot log with session totals.

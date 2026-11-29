@@ -309,7 +309,7 @@ lua.execute("QUEST = 200")
 lua.execute("LEVEL = 5")
 
 # (The splits box starts off on a new install since the routes went, 2026-11-18: switched on here, as a player does.)
-g.YippRouteDB.showSplits = True
+YR.ShowSplits(YR, True)
 YR.ApplyParts()
 # Level splits: the time is the server's /played. A reaches level 2 after 100 s of play; B, a new
 # character, after 50 s - 50 s ahead; C, already level 12, is timed from what the server says.
@@ -358,7 +358,23 @@ for _ in range(3):
 g.Fire("TIME_PLAYED_MSG", 36100, 700)
 check(c.elapsed == 36100, "the server's /played wins over our own count (nothing lost to a crash)")
 YR.ShowSplits(YR, False)
-check(g.HeadstartSplitsFrame.hidden is True and g.YippRouteDB.showSplits is False, "splits can be turned off")
+check(g.HeadstartSplitsFrame.hidden is True and g.YippSetupCharDB.showSplits is False, "splits can be turned off")
+# On or off is each character's own (the owner, 2026-11-29: on for the paladin, it came on for the rogue at 60 too).
+# Another character - its own saved table - has it off; one that never chose takes the account's old setting once,
+# while it is below 60.
+lua.execute("KEPT_CHAR, KEPT_LVL = YippSetupCharDB, LVL")
+YR.ShowSplits(YR, True)
+lua.execute("YippSetupCharDB = {}")
+check(YR.OptionSet("showSplits") is False and g.YippRouteDB.showSplits is None,
+      "on for one character: off for another, and nothing written for the account")
+lua.execute("YippRouteDB.showSplits = true YippSetupCharDB = {} LVL = 20")
+check(YR.OptionSet("showSplits") is True and g.YippSetupCharDB.showSplits is True,
+      "the account's old 'on', a character at 20 that never chose: on, and kept as its own")
+lua.execute("YippSetupCharDB = {} LVL = 60")
+check(YR.OptionSet("showSplits") is False and g.YippSetupCharDB.showSplits is False,
+      "the same, a character at 60: off, and kept as its own")
+lua.execute("YippRouteDB.showSplits = nil YippSetupCharDB = KEPT_CHAR LVL = KEPT_LVL")
+YR.ShowSplits(YR, False)
 # The run to beat has a time for every level: a faster one first seen part-way (only a level-8 total)
 # would leave every "vs best" cell empty.
 lua.execute('''SAVED_RUNS = YippRouteDB.splits.runs

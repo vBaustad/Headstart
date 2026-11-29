@@ -2961,7 +2961,7 @@ local function HomeFeatures()
             F(132049, "Quests on NPC tooltips", "What an NPC has for you, when you hover it.", "quests",
                 "Quests on NPC tooltips", Toggle("questTips", function() YR.ApplyParts() end)),
             F(236562, "Level splits", "Your time at each level, against your best run.", "journey", "Level splits",
-                Toggle("showSplits", function(on) YR:ShowSplits(on) end)),
+                function() return YR.OptionSet("showSplits") end, function(on) YR:ShowSplits(on) end),   -- (each character's own)
             F(132239, "Flight timer", "Time left while you fly.", "journey", "Flight timer",
                 Toggle("flightTimer", function(on) YR:SetFlightTimer(on) end)),
             F(135805, "Camp icon", "Lit near a camp, or while its buff runs.", "journey", "Camp icon",
@@ -3341,7 +3341,7 @@ local CATEGORIES = {
       desc = "What to take at each level. Follow a build, and the talent points notice says which talent is next." },
     { key = "journey", label = "Splits & travel", build = BuildJourney, refresh = QoLRefresh("journey"), icon = 236562,
       status = function() return YR.Option("showSplits") or YR.Option("flightTimer") or YR.Option("camp") end,
-      scope = "Every character; each has its own run",
+      scope = "Every character; level splits on or off, and the run, are each character's own",
       desc = "Your level splits, the flight timer and the camp icon." },
     { key = "reminders", label = "Reminders", build = BuildReminders, refresh = QoLRefresh("reminders"), icon = 134376,
       status = function() return YR.Option("remindTrainer") or YR.Option("remindTalents") or YR.Option("durability") or YR.Option("workout")

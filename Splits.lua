@@ -589,7 +589,7 @@ local function Wanted()
 end
 
 function YR:ShowSplits(on)
-    YippRouteDB.showSplits = on
+    YR.SetCharOption("showSplits", on)       -- (this character's own: Core.lua, PER_CHAR)
     if not (part and YR.partsReady) then return end         -- before the login: it comes on there
     -- at once, not a frame later: the box alone when the timing stays as it is (the XP bar keeps it
     -- on, say), else the part comes on or goes off
