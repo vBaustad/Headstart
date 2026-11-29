@@ -79,7 +79,10 @@ BUDGET = {
     # Lowered 2026-11-18: the trim (the owner had the routes, the run log, the splits, the auto trainer, restock, the bank
     # and mail, upgrades, the instance tracker, the death recap and quest sharing taken out): what a new install listened
     # for of theirs went with them. Before: hot 9, events 44, frames 15.
-    "new": {"hot": 6, "events": 33, "tickers": 1, "onupdate": 0, "frames": 13, "hooks": 4, "kb": 1},
+    # Lowered 2026-11-29: Journey (on for a new install: its ticker, frame, events and hooks) and the boat timetable's
+    # sharing (on for every player) taken out, with Quest rewards (off already) - the owner. Before: hot 6, events 33,
+    # tickers 1, frames 13, hooks 4, kb 1.
+    "new": {"hot": 2, "events": 13, "tickers": 0, "onupdate": 0, "frames": 11, "hooks": 1, "kb": 0},
 }
 # Everything switched on, as the settings would do it (each feature's own switch, then what the settings
 # call to make it show), and everything switched off again (the main switches, as the settings do it).
@@ -91,7 +94,6 @@ SWITCH_ON = """
     db.bagBar, db.microMenu, db.chatStrip, db.whisperSound, db.talentFade = "hover", "hide", "slim", "ring", 40
     local s = T.SwingDB() s.on, s.health, s.power, s.cast, s.combo, s.range = true, true, true, true, true, true
     T.XPBarDB().on = true
-    T:RewardSettings().on = true
     for _, apply in ipairs({ "XPBarApply", "TalentFadeApply", "DamageSkinApply",
         "BarHideApply", "SwingApply", "WindowScaleApply", "ChatLogApply", "LootFeedApply", "TrinketPaint" }) do
         if T[apply] then pcall(T[apply]) end
@@ -133,7 +135,7 @@ EACH = """
     for k in pairs(T.STARTS_OFF) do if k ~= "xpbar" then Key(k) end end
     for _, k in ipairs({ "moveBag", "moveReagentBag" }) do Key(k) end
     for _, k in ipairs({ "camp", "flightTimer", "remindTrainer", "remindTalents", "durability",
-        "skipCinematic", "minimapButton", "journey" }) do
+        "skipCinematic", "minimapButton" }) do
         list[#list + 1] = { k, function() db[k] = false end, function() db[k] = nil end }
     end
     for _, v in ipairs({ { "bagBar", "hover" }, { "microMenu", "hide" }, { "chatStrip", "slim" },
@@ -145,7 +147,6 @@ EACH = """
         list[#list + 1] = { "swing." .. part, function() local s = T.SwingDB() s.on = true s[part] = true end,
             function() local s = T.SwingDB() s[part] = nil s.on = false end }
     end
-    list[#list + 1] = { "rewards", function() T:RewardSettings().on = true end, function() T:RewardSettings().on = false end }
     list[#list + 1] = { "quality of life", function() T.SetQoLOn(false) end, function() T.SetQoLOn(true) end }
     table.sort(list, function(a, b) return a[1] < b[1] end)
     local e0, t0, u0 = Count()

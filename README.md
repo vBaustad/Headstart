@@ -25,11 +25,10 @@ Quality of life and one-click character setup for **WoW: Forever**, in one addon
 
 ## Done for you, by your rules (all off until you turn them on)
 
-- **Quest rewards** picked from a priority list per class up to a level you choose. It remembers what you picked by hand, and leaves the choice to you when a green is offered.
 - **Group.** Invites from friends and guild members accepted, and a whisper of "inv" answered with an invite.
 - **Herb and ore tracking.** With Herbalism and Mining, Find Herbs and Find Minerals take turns on the minimap, so herbs and ore both show. It switches only while you travel, out of combat and with no enemy targeted, and puts your tracking back as it was when you turn it off. `/headstart track` or a key turns it on and off.
 
-Hold Shift as a quest is handed in or an invite comes to decide yourself that time.
+Hold Shift as an invite comes to decide yourself that time.
 
 ## On your screen (each one a switch)
 
@@ -40,9 +39,8 @@ Hold Shift as a quest is handed in or an invite comes to decide yourself that ti
 - **Quest item buttons:** the rewards quests gave you that you use - Really Sticky Glue, a Sprouted Frond - as buttons on screen, with their cooldowns, so they needn't go on your bars.
 - **Quest mob markers:** a sword on the nameplates of the enemies your quests still need - to kill, or for what they drop.
 - **XP bar** with rested and quest experience, XP an hour and time to level.
-- **Level splits:** your time at each level and in total against your best run - any run, your class, your class and race, or one run you pick - with XP an hour and time to level (QoL, Journey).
+- **Level splits:** your time at each level and in total against your best run - any run, your class, your class and race, or one run you pick - with XP an hour and time to level (QoL, Splits & travel).
 - **Camp icon** lit near a camp or while its buff runs, and a **flight timer** while you fly.
-- **Boat timer:** at a dock or a zeppelin tower, when the boat gets in and leaves, and on board when it arrives. On the world map, your side's boats and zeppelins where they are now, moving along their course.
 - **World marker:** your map pin shown in the world - a mark and how far it is, with an arrow at the screen's edge while it is behind you, within a distance you set. Put one with Ctrl+click on the world map, or `/headstart way 45 62`. With RestedXP it follows the guide: a pin where RestedXP's arrow points, the step you're on. Or pick the game's own yellow diamond for the same spot; one at a time.
 - **Loot feed** and a loot log with session totals.
 - **Minimap node pins:** a herb or ore you hover on the minimap stays as a pin until you get there.
@@ -57,13 +55,9 @@ Hold Shift as a quest is handed in or an invite comes to decide yourself that ti
 - A look for the game's damage meter; the bag bar and micro menu hidden or on mouseover; the talent window movable and see-through; crowd control on enemy nameplates beside the level, not under it.
 - **Skip intro cinematic:** a new character's opening flight ended as it starts; every other cinematic plays. On unless you turn it off.
 
-## Journey
-
-Your character's road, counted quietly as you play: how far you travelled and how, where the hours went, gold earned and spent, your best find, the zones you saw, the enemies you met most, and how long each level took. At level 20, 30, 40, 50 and 60 a chapter is written and a small note offers to show it: a book in the game's own look, a page at a time, each chapter set against the one before. `/hs journey`.
-
 ## Taking your settings to another install
 
-The game keeps an addon's settings separately for every installed client: the beta's are not the live game's, and nothing carries them over. Two ways to bring yours along. Either one brings your settings, reward lists and Character setup's profiles and interface. What belongs to one character (its journey, its logs, its undo copies) stays with that character.
+The game keeps an addon's settings separately for every installed client: the beta's are not the live game's, and nothing carries them over. Two ways to bring yours along. Either one brings your settings and Character setup's profiles and interface. What belongs to one character (its logs, its undo copies) stays with that character.
 
 **1. Copy one file, before you log in there.** With the game closed, copy
 
@@ -71,7 +65,7 @@ The game keeps an addon's settings separately for every installed client: the be
 
 from the old client's folder to the same place in the new one. The account folder appears in the new client the first time you log in there, and its name may differ between clients (on a test client it can be a number where the live game uses your account name). This is the account's file: the files further down, under a realm and a character's name, belong to those characters and are not needed. The next time you enter the world everything is there.
 
-**2. As a text, in the game.** In the old install: `/headstart transfer`, **Export**, and save the text in a text file. In the new one, once you are in the world: `/headstart transfer`, paste, **Read**, **Import**. If the old install can no longer be opened, paste the whole of its `Headstart.lua` file instead: it is read the same way. Nothing in the text is ever run, and what an import replaced can be put back with **Undo last import**. A text from someone else is safe to import: what acts for you (invites, quest rewards) stays as you have it and macros that run code are left out; **All of it** is for a text you exported yourself.
+**2. As a text, in the game.** In the old install: `/headstart transfer`, **Export**, and save the text in a text file. In the new one, once you are in the world: `/headstart transfer`, paste, **Read**, **Import**. If the old install can no longer be opened, paste the whole of its `Headstart.lua` file instead: it is read the same way. Nothing in the text is ever run, and what an import replaced can be put back with **Undo last import**. A text from someone else is safe to import: what acts for you (invites) stays as you have it and macros that run code are left out; **All of it** is for a text you exported yourself.
 
 Then, on a new character, open Character setup and press **Apply both**: your bars, macros, key bindings and interface go on.
 
@@ -87,7 +81,6 @@ In a beta client the top of All features says this too, with a button to the win
 | `/headstart putback` | Put back everything Headstart changed (asks first) |
 | `/headstart way 45 62` | A map pin there in your zone (`/headstart way` alone takes it away) |
 | `/hs move` | Arrange what is on your screen |
-| `/hs journey` | Your journey |
 | `/headstart transfer` | Your settings as a text, to take to another install |
 | `/ysetup undo`, `/ysetup undo first` | Character setup: the last change undone; the bars as they were before Headstart |
 

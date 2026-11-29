@@ -440,7 +440,7 @@ function YR.WaypointCommand(arg)
         -- saw couldn't be told from outside the game)
         if YR.WorldMarkerNow then YR.Print(YR.WorldMarkerNow()) end
         local notes = YR.WorldMarkerNotes and YR.WorldMarkerNotes() or {}
-        if #notes == 0 then YR.Print("the world marker has followed nothing yet (Follow RestedXP's arrow, Journey page).") return end
+        if #notes == 0 then YR.Print("the world marker has followed nothing yet (Follow RestedXP's arrow, Quests page).") return end
         YR.Print("what the world marker followed, and why (the last " .. #notes .. "):")
         for _, line in ipairs(notes) do print("  " .. line) end
         return
@@ -463,7 +463,7 @@ function YR.WaypointCommand(arg)
     end
     local info = C_Map.GetMapInfo and C_Map.GetMapInfo(map)
     YR.Print(("map pin at %.1f, %.1f in %s.%s"):format(x, y, info and info.name or "this zone",
-        On() and "" or " Turn World marker on (Journey page) to see it in the world."))
+        On() and "" or " Turn World marker on (Quests page) to see it in the world."))
 end
 
 -- ---------------------------------------------------------------------------

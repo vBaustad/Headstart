@@ -263,9 +263,8 @@ def check(ok, what):
     bad += not ok
     print(("ok  " if ok else "FAIL"), what)
 
-# Reward choices (a paladin's default order: two-hander, mail, shield, water, food): the first kind on
-# offer; of two the more valuable; nothing listed -> the most valuable (or you, if set so); Shift or
-# above the level limit -> you; a reward you picked by hand is taken again for that quest.
+# Stubs for the quest windows and items, which later tests use (the quest reward picker they were made for
+# was taken out 2026-11-29).
 lua.execute(r'''
 C_Timer.After = function(_, fn) fn() end
 SHIFT, LEVEL, QUEST = false, 5, 100
@@ -294,42 +293,7 @@ function GetQuestItemLink(_, i) return "item" .. CHOICES[i] end
 function GetQuestReward(i) PICKED = i end
 function Pick(...) CHOICES = { ... } PICKED = nil Fire("QUEST_COMPLETE") return PICKED end
 ''')
-check(g.Pick(3, 2, 1) == 3, "two-hander over mail and leather")
-check(g.Pick(3, 2, 6) == 3, "of two mail pieces, the one that sells for more")
-check(g.Pick(5, 4) == 2, "water over food")
-check(g.Pick(3, 8, 7) == 1, "nothing from the list on offer: the most valuable (leather, 99)")
-lua.execute("YippRouteDB.rewardClasses.PALADIN.fallback = 'ask'")
-check(g.Pick(3, 8, 7) is None, "... or nothing, if you'd rather choose")
-lua.execute("YippRouteDB.rewardClasses.PALADIN.off.twohand = true")
-check(g.Pick(1, 2) == 2, "two-hander turned off: mail")
-lua.execute("YippRouteDB.rewardClasses.PALADIN.off.twohand = nil")
-lua.execute("SHIFT = true")
-check(g.Pick(1, 2) is None, "Shift held: you choose")
-lua.execute("QUEST = 200; CHOICES = { 1, 2, 8 }")
-g.HOOKS["GetQuestReward"](3)                           # you took the ring by hand
-chosen = g.YippRouteDB.rewardClasses.PALADIN.chosen[200]
-check(chosen is not None and chosen.item == 8, "a reward picked by hand is remembered for that quest")
-lua.execute("SHIFT = false")
-check(g.Pick(1, 2, 8) == 3, "... and taken again next time, over the two-hander")
-lua.execute("LEVEL = 11")
-check(g.Pick(1, 2) is None, "above the level limit: you choose")
-lua.execute("YippRouteDB.rewardClasses.PALADIN.maxLevel = 12")
-check(g.Pick(1, 2) == 1, "the level limit is a setting")
-check(g.Pick(9, 10) is None, "a profession choice (mining pack or herb bag) is never made for you")
-check(g.Pick(2, 9) is None, "... not even next to a piece of gear")
-check(g.Pick(247840, 247841, 247846) is None, "Rascally Rodents' three profession books: you choose (it used to take Mining for Dummies)")
-lua.execute("QUEST = 201; CHOICES = { 9, 10 }")
-g.HOOKS["GetQuestReward"](2)                           # you took the herb bag by hand
-check(g.Pick(9, 10) == 2, "but the one you picked by hand for that quest is taken again")
-lua.execute("QUEST = 202; QUALITY = { [3] = 2 }")
-check(g.Pick(3, 2, 1) is None, "a green among the rewards: you choose")
-lua.execute("QUEST = 200; QUALITY = { [8] = 2 }")
-check(g.Pick(1, 2, 8) == 3, "... unless you picked for that quest by hand before")
-lua.execute("QUEST = 202; QUALITY = { [3] = 2 }; YippRouteDB.rewardClasses.PALADIN.greenStop = false")
-check(g.Pick(3, 2, 1) == 3, "the green stop is a setting")
-lua.execute("YippRouteDB.rewardClasses.PALADIN.greenStop = true; QUALITY = {}")
-# RestedXP's automation: a green keeps its built-in reward pick out (Shift kept its quest automation out of a window for
-# the routes until 2026-11-18)
+# RestedXP's settings and the quest panels, stubbed: later tests read them.
 lua.execute('''
 LATER = {}
 local after = C_Timer.After
@@ -340,31 +304,9 @@ RXP = RXP or {}
 RXP.settings = { profile = { enableQuestAutomation = true, enableQuestRewardAutomation = true } }
 YR_HOOK = true
 ''')
-YR.HookQuestWindows(YR)
-lua.execute("SHIFT = false; CHOICES = { 3, 2 }; QUALITY = { [3] = 2 }; for _, fn in ipairs(QuestFrameRewardPanel.hooks) do fn() end")
-check(g.RXP.settings.profile.enableQuestRewardAutomation is False and g.RXP.settings.profile.enableQuestAutomation is True,
-      "a green: RestedXP's built-in reward pick waits, the rest of its automation doesn't")
 lua.execute("for _, fn in ipairs(LATER) do fn() end LATER = {}; QUALITY = {}; C_Timer.After = function(_, fn) fn() end")
-check(g.RXP.settings.profile.enableQuestRewardAutomation is True, "... and is back on right after")
 lua.execute("QUEST = 200")
 lua.execute("LEVEL = 5")
-
-# Reward settings per class. A friend's from before (one set for all) become the settings of the
-# first class that asks - the one they were made on - untouched; other classes start from their own
-# list, with the same limits and the profession choices (not gear) they made.
-lua.execute('''SAVED_REWARDS = YippRouteDB.rewardClasses; YippRouteDB.rewardClasses = nil; YippRouteDB.rewardsTakenBy = nil
-OLD_REWARDS = { maxLevel = 7, order = { "cloth", "water" }, off = {}, remember = true, fallback = "ask",
-    chosen = { [300] = { item = 247840, name = "Mining for Dummies" }, [301] = { item = 1, name = "Axe" } } }
-YippRouteDB.rewards = OLD_REWARDS''')
-pal = YR.RewardSettings(YR, "PALADIN")
-check(pal.maxLevel == 7 and pal.order[1] == "cloth" and pal.fallback == "ask" and pal.chosen[301] is not None,
-      "old reward settings: the first class keeps them all")
-war = YR.RewardSettings(YR, "WARRIOR")
-check(war.order[1] == "twohand" and war.maxLevel == 7 and war.chosen[300] is not None and war.chosen[301] is None,
-      "a warrior gets its own list, the same limit, and the profession book pick but not the axe")
-war.maxLevel = 3
-check(g.OLD_REWARDS.maxLevel == 7 and YR.RewardSettings(YR, "PALADIN").maxLevel == 7, "the old settings and the paladin's stay as they were")
-lua.execute("YippRouteDB.rewardClasses = SAVED_REWARDS; YippRouteDB.rewards = nil")
 
 # (The splits box starts off on a new install since the routes went, 2026-11-18: switched on here, as a player does.)
 g.YippRouteDB.showSplits = True
@@ -490,7 +432,7 @@ F.SetText = function(self, t)
 end""")
 YR.ToggleWindow(YR)
 check(g.HeadstartWindow is not None and g.HeadstartWindow.hidden is False, "the window opens")
-YR.ToggleWindow(YR, "settings")          # the settings page with the reward picker builds and fills
+YR.ToggleWindow(YR, "settings")          # the settings page builds and fills
 # a page built unseen (a search builds every page) starts nothing of its own: the swing timer's sample swings ran on
 # your bars after a search, until the next fight (the review, 2026-10-21)
 lua.execute("""local YR = HeadstartNS
@@ -713,12 +655,6 @@ PixelUtil = KEPT_PU
 local F = getmetatable(CreateFrame())
 F.GetEffectiveScale, F.SetTexCoord, F.SetTexture, F.SetSize, F.CreateTexture = nil, nil, nil, nil, nil
 """)
-# /hs journey: with nothing after it (the window), and a made-up journey at a level
-for _words, _want in (("journey", None), ("journey test", "Level 50"), ("journey test 60", "Level 60"), ("journey test 999", "Level 60")):
-    g.SlashCmdList.HEADSTART(_words)
-    _unit = g.HeadstartJourneyWindow.unit.text
-    check(g.HeadstartJourneyWindow.hidden is False and (_want is None or _want in _unit), f"/hs {_words}: the window, {_want or 'your own journey'} ({_unit})")
-g.HeadstartJourneyWindow.Hide(g.HeadstartJourneyWindow)
 # The beta's banner at the top of All features: there in a test client, hidden for a week when asked,
 # never on the live game
 YR.ShowSettingsTab(YR, "home")
@@ -748,12 +684,13 @@ g.HeadstartTransferWindow.Hide(g.HeadstartTransferWindow)
 YR.ShowSettingsTab(YR, "quests")
 _G = YR.SettingsLayout("quests")
 _wm = [cd for cd in _G.cards.values() if cd.title == "World marker"][0]
+_G.Tail()   # (what a page puts under its cards: the quest rewards picked by hand were, until 2026-11-29; made here now)
 _G.SetOpen(_wm, True)
 _open = _G.lift
 _G.SetOpen(_wm, False)
 _lift = _G.lift
 check(_lift > _open and _G.tail is not None, f"what a page keeps under its cards comes up as a card above it shuts ({_open} to {_lift})")
-check(True, "settings page with reward settings opens")
+check(True, "settings page opens")
 # the trainer data (New at your trainer, the bar planner) lists what a trainer teaches: Sinister Strike from its second
 # rank (level 6), no talent's own ranks
 _ts = open(os.path.join(ROOT, "Data", "TrainerSpells.lua"), encoding="utf-8").read()
@@ -769,12 +706,9 @@ check('"Holy Nova", 1,' not in _priest and '"Holy Nova", 2,' in _priest and _hun
 check('{ 14302, 26, "Immolation Trap", 2,' in _hunter and '{ 13813, 34, "Explosive Trap", 1,' in _hunter
       and '{ 19261, 20, "Touch of Weakness", 2,' in _priest,
       "trainer data: a trap's rank is the trap, not the effect that goes off (Immolation Trap 2, Explosive Trap 1, Touch of Weakness 2)")
-# the QoL tab: the campfire icon, the flight timer, and the reward picker with a hand-picked reward listed
-YR.RewardSettings(YR).chosen[123] = lua.eval('{ item = 1, name = "Sturdy Boots", title = "A Test Quest" }')
+# the QoL tab: the Quests page
 YR.ShowSettingsTab(YR, "quests")
-check(YR.WindowTab() == "qol" and YR.SettingsLayout("quests") is not None,
-      "the Quests page, the reward picker's, opens with a hand-picked reward on file")
-YR.RewardSettings(YR).chosen[123] = None
+check(YR.WindowTab() == "qol" and YR.SettingsLayout("quests") is not None, "the Quests page opens")
 # every page of the settings menu opens and refreshes (an old tab name still finds its page)
 for key in ("camps", "group", "reminders", "character", "qol"):
     YR.ShowSettingsTab(YR, key)
@@ -874,101 +808,6 @@ _shut = _auto.shut is True and all(c.hidden is True for c in _cards) and g.YippR
 _auto.fn(_auto)
 check(_open and _shut and not _auto.shut and all(c.hidden is not True for c in _cards) and g.YippRouteDB.homeFolded.Levelling is None,
       f"All features: a group starts open, a click on its heading folds it (remembered), again opens it ({_auto.count.text})")
-# the boat timer: off as Headstart comes; on, at Ratchet's dock, it shows the boat there and when it leaves
-check(not YR.Option("boatTimer"), "the boat timer starts off")
-lua.execute("""KEPT_POS = UnitPosition
-    local d = HeadstartNS.BoatData.ratchetBB.docks[2]
-    function UnitPosition() return d[4], d[3], 0, d[2] end
-    YippRouteDB.boatTimer = true
-    HeadstartNS.BoatTimerApply()""")
-_hud = g.HeadstartBoatTimer
-check(_hud is not None and _hud.hidden is not True, "on, at Ratchet's dock: the timer shows the boat there")
-lua.execute("YippRouteDB.boatTimer = nil HeadstartNS.BoatTimerApply() UnitPosition = KEPT_POS")
-check(_hud.hidden is True, "and off again: gone")
-# and the boats on the world map: each where it is, while the map is open
-lua.execute("""
-    WorldMapFrame = CreateFrame("Frame", "WorldMapFrame")
-    WorldMapFrame.hidden = false
-    BOAT_CANVAS = CreateFrame("Frame")
-    function WorldMapFrame:GetMapID() return 1414 end
-    function WorldMapFrame:GetCanvas() return BOAT_CANVAS end
-    function WorldMapFrame:GetCanvasScale() return 1 end
-    -- the map canvas's data providers, as the game keeps them
-    MapCanvasDataProviderMixin = MapCanvasDataProviderMixin or {}
-    CreateFromMixins = CreateFromMixins or function(...)
-        local t = {}
-        for _, m in ipairs({ ... }) do for k, v in pairs(m) do t[k] = v end end
-        return t
-    end
-    BOAT_PROVIDERS, BOAT_UPDATES = {}, {}
-    function WorldMapFrame:AddDataProvider(p) BOAT_PROVIDERS[p] = true end
-    function WorldMapFrame:RemoveDataProvider(p) p:RemoveAllData() BOAT_PROVIDERS[p] = nil end
-    function WorldMapFrame:RegisterDataProviderOnUpdate(p) BOAT_UPDATES[p] = true end
-    function WorldMapFrame:UnregisterDataProviderOnUpdate(p) BOAT_UPDATES[p] = nil end
-    -- (a tenth of a second on at each frame's call: the map's every-frame call is looked at ten times a second)
-    function BOAT_CALL(method) if method == 'OnUpdate' then NOW = NOW + 0.1 end for p in pairs(BOAT_PROVIDERS) do p[method](p) end end
-    function BOAT_COUNT(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
-    C_Map = C_Map or {}
-    KEPT_MAPPOS = C_Map.GetMapPosFromWorldPos
-    BOAT_AT = 0.5
-    C_Map.GetMapPosFromWorldPos = function(c, v, id)
-        if id ~= 1414 then return id, { GetXY = function() return 1.5, 1.5 end } end
-        return id, { GetXY = function() return BOAT_AT, 0.5 end }
-    end
-    CreateVector2D = CreateVector2D or function(x, y) return { x = x, y = y } end
-    YippRouteDB.boatTimer = true
-    HeadstartNS.BoatTimerApply()
-    BOAT_CALL("OnShow")""")
-check(YR.BoatMapPins() == 5,
-      f"the boats on the world map: an Alliance player's four and Ratchet's, no zeppelins ({YR.BoatMapPins()})")
-# (the other side's too was a setting until 2026-10-21: one still saved shows nothing more)
-lua.execute("YippRouteDB.boatMapOther = true BOAT_CALL('OnUpdate')")
-check(YR.BoatMapPins() == 5, f"an old 'the other side's too' saved: still your own side's ({YR.BoatMapPins()})")
-lua.execute("YippRouteDB.boatMapOther = nil BOAT_CALL('OnUpdate')")
-lua.execute("UnitFactionGroup = function() return 'Horde' end BOAT_CALL('OnUpdate')")
-check(YR.BoatMapPins() == 4, f"a Horde player's: the three zeppelins and Ratchet's, no Alliance boats ({YR.BoatMapPins()})")
-lua.execute("UnitFactionGroup = function() return 'Alliance' end BOAT_CALL('OnUpdate')")
-check(lua.eval("BOAT_COUNT(BOAT_PROVIDERS) == 1 and BOAT_COUNT(BOAT_UPDATES) == 1"),
-      "kept on the map as the game keeps its own icons: a data provider, run every frame the map is open")
-# the map turned to a zone with no boat on it: gone at once, not on a timer
-lua.execute("function WorldMapFrame:GetMapID() return 1411 end BOAT_CALL('OnMapChanged')")
-check(YR.BoatMapPins() == 0, "the map turned to a map without them: gone at once")
-lua.execute("function WorldMapFrame:GetMapID() return 1414 end BOAT_CALL('OnMapChanged')")
-check(YR.BoatMapPins() == 5, "and back: there at once")
-# a frame later the boats have moved on, and the pins with them
-lua.execute("""local p = HeadstartNS.BoatMapPinFor("ratchetBB")
-    function p:SetPoint(_, _, _, x) self.px = x end
-    BOAT_CALL("OnUpdate") BOAT_X0 = p.px
-    BOAT_AT = 0.6 BOAT_CALL("OnUpdate") BOAT_X1 = p.px""")
-_x0, _x1 = lua.eval("BOAT_X0"), lua.eval("BOAT_X1")
-check(_x0 is not None and _x1 is not None and _x1 > _x0, f"the next frame: moved along with the boat ({_x0} -> {_x1})")
-# the map calls every frame; the boats are placed ten times a second (the performance audit, 2026-10-20)
-lua.execute("""local p = HeadstartNS.BoatMapPinFor("ratchetBB")
-    BOAT_PLACED = 0 function p:SetPoint(_, _, _, x) self.px = x BOAT_PLACED = BOAT_PLACED + 1 end
-    for i = 1, 6 do BOAT_AT = 0.6 + i * 0.01 for p in pairs(BOAT_PROVIDERS) do p.OnUpdate(p) end NOW = NOW + 0.02 end""")
-check(1 <= g.BOAT_PLACED <= 2, f"six frames in a tenth of a second: the boat placed once or twice, not six times ({g.BOAT_PLACED})")
-# how big: grows as the map comes closer (zoomed in, or a zone rather than its continent), within bounds
-lua.execute("""C_Map.GetMapWorldSize = function(id) return id == 1414 and 36800 or 5300, 1 end
-    BOAT_SCALE = 1
-    function WorldMapFrame:GetCanvasScale() return BOAT_SCALE end
-    function BOAT_CANVAS:GetWidth() return 1002 end
-    local p = HeadstartNS.BoatMapPinFor("ratchetBB")
-    local function OnScreen() BOAT_CALL("OnCanvasScaleChanged") return p.size * BOAT_SCALE end
-    BOAT_S1 = OnScreen()
-    BOAT_SCALE = 3 BOAT_S2 = OnScreen()
-    BOAT_SCALE = 1000 BOAT_S3 = OnScreen()
-    BOAT_SCALE = 0.001 BOAT_S4 = OnScreen()
-    BOAT_SCALE = 1""")
-_s = [lua.eval(f"BOAT_S{i}") for i in range(1, 5)]
-check(_s[1] > _s[0], f"zoomed in: bigger on screen, not smaller ({_s[0]:.1f} -> {_s[1]:.1f})")
-check(abs(_s[2] - 80) < 0.01 and abs(_s[3] - 32) < 0.01, f"and never past a hand nor too small to see ({_s[2]:.1f}, {_s[3]:.1f})")
-lua.execute("BOAT_CANVAS.GetWidth = nil BOAT_CALL('OnUpdate') C_Map.GetMapWorldSize = nil")
-lua.execute("YippRouteDB.boatMap = false HeadstartNS.BoatTimerApply()")
-check(YR.BoatMapPins() == 0, "On the world map switched off: none")
-check(lua.eval("BOAT_COUNT(BOAT_PROVIDERS) == 0 and BOAT_COUNT(BOAT_UPDATES) == 0"),
-      "and taken off the map: nothing run while it is off")
-lua.execute("YippRouteDB.boatMap = nil YippRouteDB.boatTimer = nil HeadstartNS.BoatTimerApply() C_Map.GetMapPosFromWorldPos = KEPT_MAPPOS")
-check(YR.BoatMapPins() == 0, "the boat timer off: none")
 # Which combat bars show is each character's own; one that hasn't chosen starts from its class's last choice
 lua.execute("""KEPT_CHARDB, KEPT_CLASS = YippSetupCharDB, UnitClass
     YippRouteDB.swingClass = nil
@@ -1304,11 +1143,6 @@ lua.execute("StaticPopupDialogs.HEADSTART_PUTBACK.OnAccept()")
 check(not YR.QoLOn() and not YR.SetupOn(), "answered: quality of life and Character setup off")
 lua.execute("""HeadstartNS.SetQoLOn(true) YippRouteDB.setupOn = KEPT_SETUPON YippSetupCharDB.first = KEPT_FIRST
     StaticPopup_Show = KEPT_SHOW""")
-# /headstart boats: the list of every boat and zeppelin, a button each (a tool to measure them for a timetable)
-g.SlashCmdList.HEADSTART("boats")
-check(g.HeadstartBoats is not None and g.HeadstartBoats.hidden is not True, "/headstart boats: the list of boats and zeppelins opens")
-g.SlashCmdList.HEADSTART("boats")
-check(g.HeadstartBoats.hidden is True, "and shuts again")
 # one grouping for All features and the menu: every card stands in the group its page is in
 wrong = lua.eval("""(function()
     local YR, out = HeadstartNS, {}
@@ -1684,7 +1518,7 @@ g.YippSetupFrame.setup.fn(g.YippSetupFrame.setup)
 said = [str(g.PRINTS[i]) for i in range(n_prints + 1, len(g.PRINTS) + 1)]
 check(any("layout" in p_ for p_ in said), f"and its Set up layout sets up at once: {said[:1]}")
 
-# Stop run (Level splits, on the Journey page): the clock and the levels stop; Resume carries on without counting the
+# Stop run (Level splits, on the Splits & travel page): the clock and the levels stop; Resume carries on without counting the
 # pause; a run can be kept out of "vs best"
 YR.StopRun(YR)
 _stopped = YR.RunStopped(YR)
@@ -1696,7 +1530,7 @@ YR.SetRunCounts(YR, True)
 YR.ShowSettingsTab(YR, "journey")
 _splits_rows = [e.label for e in YR.SettingsIndex().values() if e.key == "journey" and e.of and e.of.title == "Level splits"]
 check(all(w in _splits_rows for w in ("Level splits", "Compare with", "The run to compare with", "This character's run", "A run to beat")),
-      f"the Level splits card on the Journey page: its switch, the comparison, Stop run and a run to beat ({len(_splits_rows)} rows)")
+      f"the Level splits card on the Splits & travel page: its switch, the comparison, Stop run and a run to beat ({len(_splits_rows)} rows)")
 _stop_btn = [e.row for e in YR.SettingsIndex().values() if e.key == "journey" and e.label == "This character's run"]
 check(len(_stop_btn) == 1, "Stop run is one row there")
 
@@ -1718,8 +1552,6 @@ import smoke_flight
 bad += smoke_flight.run()
 import smoke_arrange
 bad += smoke_arrange.run()
-import smoke_journey
-bad += smoke_journey.run()
 import smoke_transfer
 bad += smoke_transfer.run()
 
@@ -1737,8 +1569,6 @@ bad += smoke_planner.run()
 
 import smoke_trinkets
 bad += smoke_trinkets.run()
-import smoke_boats
-bad += smoke_boats.run()
 import smoke_workout
 bad += smoke_workout.run()
 import smoke_xpbar

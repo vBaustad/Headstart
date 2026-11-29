@@ -10,5 +10,4 @@
 Perf.lua
 Editor.lua
 Welcome.lua
-Journey.lua
 Transfer.lua

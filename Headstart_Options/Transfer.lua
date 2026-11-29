@@ -46,7 +46,7 @@ local ACTING = { mailAuto = true, mailTo = true, mailCustom = true, mailMats = t
     kept = true, cardOn = true }
 -- The words for the ones that are switches, for the line that says what a text would turn on. (Mail, restock, the
 -- trainer, the bank, death skips, quest sharing, screenshots and trinket swaps were here too: taken out of Headstart
--- on 2026-11-18. ACTING keeps their names, so an older text still can't switch them on here.)
+-- on 2026-11-18, and picked quest rewards on 2026-11-29. ACTING keeps their names, so an older text still can't switch them on here.)
 local ACTS = { { "acceptInvites", "accepting invites" }, { "whisperInvite", "inviting on a whisper" } }
 -- What the addon reads as a table: anything else under these names, and the login stopped at it.
 local TABLES = { custom = true, myRoutes = true, extra = true, swing = true, xpbar = true, trainer = true, rewardClasses = true,
@@ -331,9 +331,6 @@ local function Summed(data)
             end
             acts[#acts + 1] = words
         end
-    end
-    for _, r in pairs(type(data.db.rewardClasses) == "table" and data.db.rewardClasses or {}) do
-        if type(r) == "table" and r.on == true then acts[#acts + 1] = "quest rewards picked" break end
     end
     data.acts = acts
     data.routes = 0
@@ -656,7 +653,7 @@ local function Build()
     win.import = S.Button(win, "Import and reload", function() Bring(false) end, nil, 150)
     win.import:SetPoint("LEFT", win.readB, "RIGHT", 8, 0)
     win.importAll = S.Button(win, "All of it (my own text)", function() Bring(true) end, "danger", 190)
-    win.importAll.tip = "Also what acts for you (invites, quest rewards...) and macros that run code. Only for a text you exported yourself"
+    win.importAll.tip = "Also what acts for you (invites...) and macros that run code. Only for a text you exported yourself"
     win.importAll:SetPoint("LEFT", win.import, "RIGHT", 8, 0)
     win.undo = S.Button(win, "Undo last import", function()
         if InCombatLockdown() then return end

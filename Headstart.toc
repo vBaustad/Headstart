@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Headstart
-## Notes: Quality of life for WoW: Forever: camps, an XP bar, swing and cast bars, flight and boat timers, quest helpers, and your bars and interface saved as profiles.
+## Notes: Quality of life for WoW: Forever: camps, an XP bar, swing and cast bars, a flight timer, quest helpers, and your bars and interface saved as profiles.
 ## Author: vBaustad
 ## Version: 0.12.0
 ## X-License: CC BY-NC-SA 4.0
@@ -9,7 +9,7 @@
 ## OptionalDeps: RXPGuides, AutoFeed, QuestieDB
 ## IconTexture: Interface\AddOns\Headstart\art\logo
 ## SavedVariables: YippRouteDB, YippSetupDB, HeadstartAlts
-## SavedVariablesPerCharacter: YippSetupCharDB, HeadstartChatLog, HeadstartLootLog, HeadstartJourney
+## SavedVariablesPerCharacter: YippSetupCharDB, HeadstartChatLog, HeadstartLootLog
 ## AddonCompartmentFunc: Headstart_OnAddonCompartmentClick
 
 Libs\LibStub\LibStub.lua
@@ -18,11 +18,7 @@ Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
 Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 Core.lua
 Flight.lua
-Boats.lua
-Data\Boats.lua
-BoatTimer.lua
 Waypoint.lua
-Rewards.lua
 Camp.lua
 Data\TrainerSpells.lua
 Data\TalentTrees.lua
@@ -53,7 +49,6 @@ Alts.lua
 Swing.lua
 QuickGroup.lua
 Arrange.lua
-Journey.lua
 Splits.lua
 Options.lua
 Style.lua

@@ -52,7 +52,7 @@ local function ViewClass()
     return settings.viewClass or class or "WARRIOR"
 end
 
--- "Settings for: Paladin" - every class keeps its own quest-reward and setup choices.
+-- "Settings for: Paladin" - every class keeps its own setup choices.
 local function ClassPicker(parent)
     local options = {}
     for _, class in ipairs(CLASSES) do
@@ -70,8 +70,6 @@ local function ClassPicker(parent)
     end
     return d
 end
-local KIND_LABEL = {}
-for _, k in ipairs(YR.REWARD_KINDS) do KIND_LABEL[k.key] = k.label end
 
 -- A scrolling page of cards. Section starts a card: an icon, its title and a note in a header strip,
 -- and - for a feature with one switch - that switch in the header (a master: the rows under it dim
@@ -885,125 +883,6 @@ local function RowPage(page, controls, bottom, fold, side)
     return L
 end
 
--- Quest rewards, on the QoL tab: a section of rows, the priority list, then the rewards you chose
--- by hand (as many as there are, so it goes last on its page).
-local rew = {}
-
-local function BuildRewards(L)
-    local c, colW = L.c, L.colW
-    local Section, Row = L.Section, L.Row
-    Section("Quest rewards", "set per class", { icon = 134939, find = "pick quest rewards hand in",
-        master = { function() return YR:RewardSettings(ViewClass()).on end, function(on) YR:RewardSettings(ViewClass()).on = on end } })
-    Row("Class", ClassPicker(c), "The class whose reward settings you are viewing. Each class has its own.")
-    Row("About quest rewards", S.Text(c, 12, S.C.muted),
-        "Chooses a reward and hands the quest in when it offers a choice, up to the level below. The choice"
-        .. " is final. Off until you turn it on. Hold Shift when handing in to choose yourself.")
-    Row("Up to level", RowSlider(c, 1, 60, 1, function() return YR:RewardSettings(ViewClass()).maxLevel end,
-        function(v) YR:RewardSettings(ViewClass()).maxLevel = v end))
-    Row("Reuse my earlier choice", S.Check(c, function() return YR:RewardSettings(ViewClass()).remember end,
-        function(on) YR:RewardSettings(ViewClass()).remember = on end), "Takes the reward you picked by hand for the same quest before.")
-    Row("Ask when a green is offered", S.Check(c, function() return YR:RewardSettings(ViewClass()).greenStop end,
-        function(on) YR:RewardSettings(ViewClass()).greenStop = on end),
-        "Leaves the choice to you when a green or better item is among the rewards. RestedXP's own picks"
-        .. " wait too. Hold Shift when talking to an NPC to stop all quest automation for that window.")
-    local fallback = S.Dropdown(c, 170, { { "value", "The most valuable" }, { "ask", "Let me choose" } }, function(v)
-        YR:RewardSettings(ViewClass()).fallback = v
-        YR:RefreshWindow()
-    end)
-    function fallback:Refresh() self:SetValue(YR:RewardSettings(ViewClass()).fallback == "value" and "The most valuable" or "Let me choose") end
-    Row("If nothing on the list is offered", fallback)
-    L.Break()
-    local y = L.y
-    local tail = L.Tail()       -- under the cards, and up with them as they fold
-
-    y = y - 10
-    local t = S.Text(tail, 12, S.C.muted)
-    t:SetPoint("TOPLEFT", 4, y)
-    t:SetText("Priority: the first kind on offer is taken. Switch off the kinds you never want.")
-    y = y - 20
-    rew.order = {}
-    for i = 1, #YR.REWARD_KINDS do
-        local r = CreateFrame("Frame", nil, tail)
-        r:SetSize(colW, 30)
-        r:SetPoint("TOPLEFT", 0, y)
-        S.Fill(r, (i % 2 == 1) and S.C.card or ZEBRA)
-        r.num = S.Text(r, 12, S.C.muted)
-        r.num:SetPoint("LEFT", 12, 0)
-        r.label = S.Text(r, 13)
-        r.label:SetPoint("LEFT", 40, 0)
-        r.switch = S.Check(r, function() local db = YR:RewardSettings(ViewClass()) return not db.off[db.order[i]] end,
-            function(on) local db = YR:RewardSettings(ViewClass()) db.off[db.order[i]] = (not on) or nil YR:RefreshWindow() end)
-        r.switch:SetPoint("RIGHT", -72, 0)
-        local function Swap(d)
-            local db = YR:RewardSettings(ViewClass())
-            local b = i + d
-            if b < 1 or b > #db.order then return end
-            db.order[i], db.order[b] = db.order[b], db.order[i]
-            YR:RefreshWindow()
-        end
-        local up = S.IconButton(r, "up", function() Swap(-1) end, "Higher")
-        up:SetPoint("RIGHT", -36, 0)
-        local down = S.IconButton(r, "down", function() Swap(1) end, "Lower")
-        down:SetPoint("RIGHT", -10, 0)
-        rew.order[i] = r
-        y = y - 30
-    end
-
-    y = y - 18
-    local h = S.Text(tail, 12, S.C.accent)
-    h:SetPoint("TOPLEFT", 4, y)
-    h:SetText("REWARDS YOU CHOSE YOURSELF")
-    y = y - 22
-    rew.chosenY, rew.chosenRows, rew.content, rew.width, rew.L = y, {}, tail, colW, L
-    L.Length(-y + 28 * 20)
-end
-
-local function RefreshRewards()
-    local db = YR:RewardSettings(ViewClass())
-    for i, r in ipairs(rew.order) do
-        local kind = db.order[i]
-        r.num:SetText(i)
-        r.label:SetText(KIND_LABEL[kind] or kind)
-        r.label:SetTextColor(unpack(db.off[kind] and S.C.muted or S.C.text))
-        r.switch:Refresh()
-    end
-    local list = {}
-    for quest, e in pairs(db.chosen) do list[#list + 1] = { quest = quest, e = e } end
-    table.sort(list, function(a, b) return (a.e.title or "") < (b.e.title or "") end)
-    for i = 1, math.max(#list, #rew.chosenRows) do
-        local r = rew.chosenRows[i]
-        if not r and list[i] then
-            r = CreateFrame("Frame", nil, rew.content)
-            r:SetSize(rew.width, 28)
-            r:SetPoint("TOPLEFT", 0, rew.chosenY - (i - 1) * 28)
-            S.Fill(r, (i % 2 == 1) and S.C.card or ZEBRA)
-            r.label = S.Text(r, 13)
-            r.label:SetPoint("LEFT", 12, 0)
-            r.x = S.IconButton(r, "close", function() YR:RewardSettings(ViewClass()).chosen[r.quest] = nil YR:RefreshWindow() end,
-                "Forget this choice", S.C.danger)
-            r.x:SetPoint("RIGHT", -8, 0)
-            rew.chosenRows[i] = r
-        end
-        if r then
-            if list[i] then
-                r:Show()
-                r.quest = list[i].quest
-                r.label:SetText((list[i].e.title or ("Quest " .. list[i].quest)) .. "   |cffffd24a" .. (list[i].e.name or "") .. "|r")
-            else
-                r:Hide()
-            end
-        end
-    end
-    -- as long as the list: more than twenty remembered choices could not be scrolled to
-    if rew.L and rew.chosenY then rew.L.Length(-rew.chosenY + 28 * math.max(#list, 2) + 60) end
-    if not rew.none then
-        rew.none = S.Text(rew.content, 12, S.C.muted)
-        rew.none:SetPoint("TOPLEFT", 12, rew.chosenY - 6)
-        rew.none:SetText("None yet. Hold Shift when handing in a quest and pick a reward: it's remembered here.")
-    end
-    rew.none:SetShown(#list == 0)
-end
-
 
 -- ---------------------------------------------------------------------------
 -- Character setup: what a new character gets from your main, part by part
@@ -1599,7 +1478,7 @@ local function QoLPage(key, build)   -- (TOP_CARD: the card of switches every pa
     end
 end
 
--- Quest item buttons (QuestItems.lua): the items a quest gave you that you use, on screen. On the Journey page
+-- Quest item buttons (QuestItems.lua): the items a quest gave you that you use, on screen. On the Quests page
 -- with the other things of the road (the menu has no room for a page more).
 local function QuestItemSections(L, c, Section, Row, Opt)
         Section("Quest item buttons", "the items quests gave you, a click away", { find = "quest items use active items rewards bag",
@@ -1627,7 +1506,7 @@ local function QuestItemSections(L, c, Section, Row, Opt)
             "Shift+right-click a button to hide it. This brings back every button you hid on this character.")
 end
 
--- Quests on NPC tooltips (QuestTips.lua) and quest mob markers (NpcMarkers.lua): on the Journey page.
+-- Quests on NPC tooltips (QuestTips.lua) and quest mob markers (NpcMarkers.lua): on the Quests page.
 local function QuestTipSections(L, c, Section, Row, Opt)
         Section("Quests on NPC tooltips", "what an NPC has for you", { find = "quest tooltip npc available hand in giver",
             icon = 132049, master = { Opt("questTips"), function(on) YippRouteDB.questTips = on YR.ApplyParts() end } })
@@ -1649,8 +1528,8 @@ local function NpcMarkerSections(L, c, Section, Row, Opt)
             .. " nameplate icons on, Questie's are shown and these are left out.")
 end
 
--- The camp icon (Camp.lua), the flight timer (Flight.lua) and the boat timer: on the Journey page, the things of
--- the road. (They had a page of their own, two small cards - merged at the owner's asking, 2026-10-14. The world
+-- The camp icon (Camp.lua) and the flight timer (Flight.lua): on the Splits & travel page, the things of
+-- the road. (The boat timer stood here too, until 2026-11-29. They had a page of their own, two small cards - merged at the owner's asking, 2026-10-14. The world
 -- marker and the quest helpers stood here too, until they had a Quests page of their own: 2026-10-20.)
 local function RoadSections(L, c, Section, Row, Opt)
         Section("Flight timer", "time left while you fly", { icon = 132239,
@@ -1660,19 +1539,6 @@ local function RoadSections(L, c, Section, Row, Opt)
             .. " flight point on the way, and Blizzard's own Land button is hidden while the card shows. A flight is"
             .. " timed the first time you take it; before that the card uses RestedXP's time or an estimate. Move it"
             .. " with Arrange. /headstart flight shows a sample.")
-
-        Section("Boat timer", "when the boat at your dock leaves", { find = "boat zeppelin ship ferry dock schedule nauticus",
-            icon = 134440, master = { Opt("boatTimer"), function(on) YippRouteDB.boatTimer = on YR.BoatTimerApply() end } })
-        Row("About the boat timer", S.Text(c, 12, S.C.muted),
-            "At a dock or a zeppelin tower: when the boat there gets in and leaves, and on board when it arrives. The"
-            .. " times are Headstart's own timetable, kept right by what Headstart players see as they ride: each tells"
-            .. " the others in guild and group when a boat left or got in, whether they show this timer or not."
-            .. " Shift-drag the timer to move it.")
-        Row("On the world map", S.Check(c, function() return YippRouteDB.boatMap ~= false end, function(on)
-            YippRouteDB.boatMap = (not on) and false or nil
-            YR.BoatTimerApply()
-        end), "Your side's boats and zeppelins on the world map, plus the Ratchet boat, each where it is now. Point"
-            .. " at one for where it is bound and when it gets in.")
 
         Section("Camp icon", "lit near a camp, or while its buff runs", { find = "campfire", icon = 135805, master = { Opt("camp"), YR.SetCampIcon } })
         Row("Show the camp's buffs", S.Check(c, Opt("campList"), YR.SetCampList),
@@ -2192,13 +2058,11 @@ end)
 -- and accepted - and the quest rewards picked for you. Pages of their own under Automation since 2026-10-15
 -- (they were rows of Group & invites and the end of Upgrades & rewards): everything that acts for you is
 -- where All features has it, one grouping for the menu and that page alike.
--- Quests: the quest helpers, then the rewards picked for you. (Quests shared in a party stood between them until
+-- Quests: the quest helpers. (The rewards picked for you followed them until 2026-11-29. Quests shared in a party stood between them until
 -- 2026-11-18, when the owner had them taken out. It was "Quests & invites",
 -- with the invites first; those are the Group page's now - the owner, 2026-10-20: better categories.)
 local BuildQuests = QoLPage("quests", function(L, c, Section, Row, Opt)
         QuestSections(L, c, Section, Row, Opt)
-
-        BuildRewards(L)   -- last: its list of hand-picked rewards grows
 end)
 
 
@@ -2722,34 +2586,10 @@ end)
 
 
 -- ---------------------------------------------------------------------------
--- Journey: the logging, and the window that tells it (Journey.lua, and Journey.lua here)
+-- Splits & travel (its old key, "journey", kept): the level splits, the flight timer and the camp icon. Journey - the
+-- road logged and told as a book - stood first on it until the owner had it taken out, 2026-11-29.
 -- ---------------------------------------------------------------------------
 local BuildJourney = QoLPage("journey", function(L, c, Section, Row, Opt)
-        Section("Journey", "your road logged, and told as a story", { find = "journey wrapped stats log distance gold time played travelled",
-            icon = 134939, master = { function() return YippRouteDB.journey ~= false end, function(on)
-                if on then YippRouteDB.journey = nil else YippRouteDB.journey = false end
-                YR.ApplyParts()
-            end } })
-        Row("Open your journey", S.Button(c, "Open", function() YR.JourneyOpen() end, "primary", 90),
-            "Your latest chapter: how far you travelled, where the hours went, the gold you earned, your best find and more, a page"
-            .. " at a time. A chapter is written when you reach level 20, 30, 40, 50 and 60, and at no other level - before the"
-            .. " first, the window says when it comes. Also /hs journey")
-        Row("Note when a chapter is written", S.Check(c, function() return YippRouteDB.journeyToast ~= false end, function(on)
-            if on then YippRouteDB.journeyToast = nil else YippRouteDB.journeyToast = false end
-        end), "A small note at the top of the screen for a few seconds when you reach level 20, 30, 40, 50 or 60. Click it to read the"
-            .. " chapter. Off: the chapter is written all the same.")
-        -- (asked first, as every other button that deletes: it went at one click, with the chapters written)
-        StaticPopupDialogs["HEADSTART_JOURNEY_RESET"] = {
-            text = "Headstart: forget this character's whole journey, the chapters already written too?",
-            button1 = "Forget it",
-            button2 = "Cancel",
-            OnAccept = function() YR.JourneyReset() YR:RefreshWindow() end,
-            timeout = 0,
-            whileDead = true,
-            hideOnEscape = true,
-        }
-        Row("Start over", S.Button(c, "Reset", function() StaticPopup_Show("HEADSTART_JOURNEY_RESET") end, nil, 90),
-            "Forgets everything logged for this character, the chapters too. It counts again from now. Asks first.")
         -- Level splits: your time at each level against your best run (Splits.lua). On the Route settings page until the
         -- routes went (2026-11-18), with Stop run and "a run to beat" on This run; here since the owner kept them.
         do
@@ -3120,17 +2960,10 @@ local function HomeFeatures()
                 Toggle("npcMarkers", function() YR.ApplyParts() end)),
             F(132049, "Quests on NPC tooltips", "What an NPC has for you, when you hover it.", "quests",
                 "Quests on NPC tooltips", Toggle("questTips", function() YR.ApplyParts() end)),
-            F(132739, "Quest rewards", "A reward picked and the quest handed in, up to a level.", "quests", "Quest rewards",
-                function() return YR:RewardSettings().on == true end, function(on) YR:RewardSettings().on = on end),
-            F(134939, "Journey", "Your road logged: distance, time, gold, loot.", "journey", "Journey",
-                function() return YippRouteDB.journey ~= false end,
-                function(on) if on then YippRouteDB.journey = nil else YippRouteDB.journey = false end YR.ApplyParts() end),
             F(236562, "Level splits", "Your time at each level, against your best run.", "journey", "Level splits",
                 Toggle("showSplits", function(on) YR:ShowSplits(on) end)),
             F(132239, "Flight timer", "Time left while you fly.", "journey", "Flight timer",
                 Toggle("flightTimer", function(on) YR:SetFlightTimer(on) end)),
-            F(134440, "Boat timer", "When the boat at your dock leaves.", "journey", "Boat timer",
-                Toggle("boatTimer", function() YR.BoatTimerApply() end)),
             F(135805, "Camp icon", "Lit near a camp, or while its buff runs.", "journey", "Camp icon",
                 Toggle("camp", function(on) YR.SetCampIcon(on) end)),
             F(134376, "Reminders", "Trainer, talent points and repairs, said in time.", "reminders", "Reminders",
@@ -3477,7 +3310,7 @@ function YR.SettingsMenuFits() return settings.navBottom, PH end
 -- 2026-10-15: "All features has another grouping than the menu - what is best?"; one map to learn, not two).
 -- Every page is named after the thing it is about, the name a player would look for, and one thing has one place.
 -- QoL, what Headstart does for you:
---   Levelling       the quest helpers and rewards; the journey and its timers; reminders
+--   Levelling       the quest helpers; level splits, the flight timer, the camp icon; reminders
 --   Loot & gear     Glimmer and herb and ore tracking, the loot feed and log, your other characters
 --   (Automation - the class trainer, restock, the bank and mail - and upgrades, instances and the death recap were
 --   taken out 2026-11-18: the owner kept what he plays with.)
@@ -3497,21 +3330,19 @@ local CATEGORIES = {
       scope = "Every character on this account",
       desc = "Everything Headstart does. Switch a feature on here; click its card for the settings." },
     { group = "Levelling", tab = "qol" },
-    { key = "quests", label = "Quests", build = BuildQuests, refresh = QoLRefresh("quests", RefreshRewards), icon = 236664,
-      status = function() return YR.Option("waypoint") or YR.Option("questItems") or YR.Option("npcMarkers") or YR.Option("questTips")
-          or YR:RewardSettings().on == true end,
-      scope = "Every character; quest rewards per class",
-      desc = "Your map pin in the world, quest items a click away, quest mobs marked, quests on tooltips and rewards." },
+    { key = "quests", label = "Quests", build = BuildQuests, refresh = QoLRefresh("quests"), icon = 236664,
+      status = function() return YR.Option("waypoint") or YR.Option("questItems") or YR.Option("npcMarkers") or YR.Option("questTips") end,
+      scope = "Every character",
+      desc = "Your map pin in the world, quest items a click away, quest mobs marked and quests on tooltips." },
     -- (a Levelling tab page for a day, 2026-10-21, then here: "keep Levelling, and move Talents in" - the owner)
     { key = "builds", label = "Talents", build = function(f) BuildBuilds(f) end, refresh = function() RefreshBuilds() end, icon = 132222,
       status = function() return YR.TalentFollowed and YR.TalentFollowed() ~= nil end,
       scope = "Every character; the build you follow per character",
       desc = "What to take at each level. Follow a build, and the talent points notice says which talent is next." },
-    { key = "journey", label = "Journey", build = BuildJourney, refresh = QoLRefresh("journey"), icon = 134939,
-      status = function() return YippRouteDB.journey ~= false or YR.Option("showSplits") or YR.Option("flightTimer") or YR.Option("camp")
-          or YR.Option("boatTimer") end,
-      scope = "Every character; each has its own journey and run",
-      desc = "Your road as a story, your level splits, the flight and boat timers, and the camp icon." },
+    { key = "journey", label = "Splits & travel", build = BuildJourney, refresh = QoLRefresh("journey"), icon = 236562,
+      status = function() return YR.Option("showSplits") or YR.Option("flightTimer") or YR.Option("camp") end,
+      scope = "Every character; each has its own run",
+      desc = "Your level splits, the flight timer and the camp icon." },
     { key = "reminders", label = "Reminders", build = BuildReminders, refresh = QoLRefresh("reminders"), icon = 134376,
       status = function() return YR.Option("remindTrainer") or YR.Option("remindTalents") or YR.Option("durability") or YR.Option("workout")
           or YR.Option("profCooldowns") end, scope = "Every character on this account",

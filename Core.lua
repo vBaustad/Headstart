@@ -1,5 +1,5 @@
--- Headstart: quality of life for WoW: Forever - the camp icon, the XP and combat bars, Glimmer, the flight and boat
--- timers, quest mob markers, talent builds, the loot feed, Character setup and more.
+-- Headstart: quality of life for WoW: Forever - the camp icon, the XP and combat bars, Glimmer, the flight
+-- timer, quest mob markers, talent builds, the loot feed, Character setup and more.
 --   /headstart      the window (also /yroute). (The levelling routes, and what recorded and served them, were taken
 --   out 2026-11-18: the owner left RestedXP.)
 local ADDON, YR = ...
@@ -253,10 +253,9 @@ function YR.EllesmereForget() for k in pairs(others) do others[k] = nil end end
 -- What stays on is seen and harmless: tooltips, the flight timer, the camp icon, lines in chat.
 --   The one thing done for you unasked is a cinematic skipped (Cinematic.lua; the user's choice,
 --   2026-10-13): it takes nothing and changes nothing of yours, and says in chat that it did.
---   (Quest rewards are picked per class, off the same way: Rewards.lua.)
 local STARTS_OFF = { trinketBar = true, talentMove = true, talentFadeSlider = true, xpbar = true,
     chatLog = true, lootFeed = true, questLFG = true, alts = true, glimmer = true,
-    boatTimer = true, questItems = true,
+    questItems = true,
     waypoint = true, waypointRXP = true,     -- (the world marker, Waypoint.lua)
     npcMarkers = true,                      -- (the nameplate markers, NpcMarkers.lua)
     plateCC = true,                         -- (crowd control beside the plates' level badge, NpcMarkers.lua)
@@ -649,8 +648,6 @@ SlashCmdList.HEADSTART = function(msg)
         else
             YR.Print(YR.NodePinsCount() .. " minimap node pins. /headstart pins clear takes them away.")
         end
-    elseif cmd == "boats" then
-        YR.BoatsCommand(arg)
     elseif cmd == "workout" then
         -- the level-up workout's window now: what you owe, or one for your level (Workout.lua)
         YR.WorkoutNow()
@@ -692,25 +689,6 @@ SlashCmdList.HEADSTART = function(msg)
         YR.ArrangeToggle()
     elseif cmd == "questitems" or cmd == "qi" then
         if YR.QuestItemsDebug then YR.QuestItemsDebug() end
-    elseif cmd == "journey" then
-        if arg == "toast" then
-            YR.JourneyToast(UnitLevel("player") or 20)
-        elseif arg and arg:find("^test") then
-            -- a made-up journey, told at one of the levels a chapter is written at (50 unless one is
-            -- given: /hs journey test 60)
-            local level = math.max(20, math.min(60, math.floor((tonumber(arg:match("(%d+)")) or 50) / 10) * 10))
-            YR.JourneyToast(level)
-            if YR.LoadWindow() and YR.JourneyShow then YR.JourneyShow(level) end
-        elseif arg == "live" then
-            -- the running totals as they stand now, told as if a chapter were written this minute
-            if YR.LoadWindow() and YR.JourneyShow then YR.JourneyShow(nil, "live") end
-        elseif arg == "on" or arg == "off" then
-            if arg == "on" then YippRouteDB.journey = nil else YippRouteDB.journey = false end
-            YR.ApplyParts()
-            YR.Print("Journey is " .. arg .. ".")
-        else
-            YR.JourneyOpen()
-        end
     elseif cmd == "trinkets" then
         YippRouteDB.trinketBar = not YR.Option("trinketBar")
         YR.ShowTrinketBar(YR.Option("trinketBar"))
@@ -809,7 +787,6 @@ SLASH_HEADSTARTSETTINGS1 = "/hs"
 SlashCmdList.HEADSTARTSETTINGS = function(msg)
     local cmd = strtrim(msg or ""):lower()
     if cmd == "move" or cmd == "arrange" then YR.ArrangeToggle() return end
-    if cmd:find("^journey") then SlashCmdList.HEADSTART(cmd) return end
     YR:ToggleSettings()
 end
 
@@ -872,7 +849,6 @@ f:SetScript("OnEvent", function(_, event, name)
     Start(YR.StartBarHide)
     Start(YR.StartPowerFlash)
     Start(YR.StartSwing)
-    Start(YR.StartJourney)
     Start(YR.StartChatLog)
     Start(YR.StartLootFeed)
     Start(YR.StartGoldFarm)

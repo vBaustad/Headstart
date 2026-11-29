@@ -116,7 +116,7 @@ function YR.QuestItemsDebug()
     local quest = YippRouteDB.questItemsQuest == true
     local bars = OnBars()
     YR.Print(("quest item buttons: %s; quest items too: %s; %d quest rewards known on this character."):format(
-        On() and "on" or "off (QoL, Journey page)", quest and "on" or "off", (function() local n = 0 for _ in pairs(db.questUse) do n = n + 1 end return n end)()))
+        On() and "on" or "off (QoL, Quests page)", quest and "on" or "off", (function() local n = 0 for _ in pairs(db.questUse) do n = n + 1 end return n end)()))
     local seen, shown = {}, 0
     for bag = 0, NUM_BAG_SLOTS or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
