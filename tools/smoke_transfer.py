@@ -154,8 +154,8 @@ def run():
     end)()""")
     d, why = read(theirs_text)
     said = ", ".join(d.acts.values()) if d else ""
-    check(d is not None and "mail to Their Alt" in said and "restock" in said and "accepting invites" in said and "quest rewards picked" in said,
-          f"read: what it would switch on is said, with who the mail would go to ({said})")
+    check(d is not None and "accepting invites" in said and "quest rewards picked" in said and "mail" not in said and "restock" not in said,
+          f"read: what it would switch on is said - not the mail or restock, which Headstart has no more ({said})")
     n, left, stayed = YR.TransferImport(d)
     db = g.YippRouteDB
     check(db.mailAuto is None and db.mailTo is None and db.mailCustom is None and db.restock is False and db.acceptInvites is None

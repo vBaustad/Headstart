@@ -1,15 +1,15 @@
 ## Interface: 16001
 ## Title: Headstart
-## Notes: Quality of life and levelling tools for WoW: Forever: camps, bags, vendors, an XP bar, your runs recorded, level splits, and new characters set up from your main.
+## Notes: Quality of life for WoW: Forever: camps, an XP bar, swing and cast bars, flight and boat timers, quest helpers, and your bars and interface saved as profiles.
 ## Author: vBaustad
 ## Version: 0.11.2
 ## X-License: CC BY-NC-SA 4.0
 ## X-Website: https://github.com/vBaustad/Headstart
 ## X-Curse-Project-ID: 1719292
-## OptionalDeps: RXPGuides, AutoFeed, Headstart_Routes, QuestieDB
+## OptionalDeps: RXPGuides, AutoFeed, QuestieDB
 ## IconTexture: Interface\AddOns\Headstart\art\logo
 ## SavedVariables: YippRouteDB, YippSetupDB, HeadstartAlts
-## SavedVariablesPerCharacter: YippSetupCharDB, HeadstartChatLog, HeadstartLootLog, HeadstartRunLog, HeadstartRunLogKept, HeadstartJourney
+## SavedVariablesPerCharacter: YippSetupCharDB, HeadstartChatLog, HeadstartLootLog, HeadstartJourney
 ## AddonCompartmentFunc: Headstart_OnAddonCompartmentClick
 
 Libs\LibStub\LibStub.lua
@@ -17,17 +17,6 @@ Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
 Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
 Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 Core.lua
-Scan.lua
-Needs.lua
-Shopping.lua
-RunStore.lua
-Log.lua
-DeathSkip.lua
-SkipQuests.lua
-CampingReminder.lua
-MailStep.lua
-StepKeeper.lua
-QuestSkip.lua
 Flight.lua
 Boats.lua
 Data\Boats.lua
@@ -35,52 +24,36 @@ BoatTimer.lua
 Waypoint.lua
 Rewards.lua
 Camp.lua
-Data\Crafting.lua
-Bank.lua
-Mail.lua
-Data\Restock.lua
-Restock.lua
 Data\TrainerSpells.lua
-Data\RepairCosts.lua
 Data\TalentTrees.lua
 Data\TalentBuilds.lua
 Talents.lua
 Reminders.lua
+Cooldowns.lua
 Workout.lua
 Whisper.lua
-Sim.lua
-Upgrades.lua
 Trinkets.lua
 QuestItems.lua
-Instances.lua
 NpcMarkers.lua
 QuestTips.lua
 XPBar.lua
-RXPSkin.lua
 DamageSkin.lua
 Movers.lua
 TalentFade.lua
 BarHide.lua
-EditModeLook.lua
 Cinematic.lua
 Glimmer.lua
+Tracking.lua
+NodePins.lua
 ChatLog.lua
 LootFeed.lua
+GoldFarm.lua
 QuestLFG.lua
 Alts.lua
 Swing.lua
-Recap.lua
-PartyQuests.lua
 QuickGroup.lua
 Arrange.lua
 Journey.lua
-Data\Consumables.lua
-CraftRemind.lua
-Trainer.lua
 Splits.lua
-Pace.lua
 Options.lua
-Guides.lua
-Group.lua
 Style.lua
-WhereNext.lua

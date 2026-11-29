@@ -1,7 +1,7 @@
--- Headstart: launch-day routes for RestedXP, plus the tools that measure what the routes need.
---   /headstart      the window (also /yroute)
---   /headstart scan   ask the server about every known quest ID (name, level, XP, money, objectives)
---   /headstart log    on/off: record quest accepts, completions and turn-ins with XP, time and position
+-- Headstart: quality of life for WoW: Forever - the camp icon, the XP and combat bars, Glimmer, the flight and boat
+-- timers, quest mob markers, talent builds, the loot feed, Character setup and more.
+--   /headstart      the window (also /yroute). (The levelling routes, and what recorded and served them, were taken
+--   out 2026-11-18: the owner left RestedXP.)
 local ADDON, YR = ...
 
 function YR.Print(msg)
@@ -29,20 +29,6 @@ function YR.TaintNoted(what)
     while #log > 40 do table.remove(log, 1) end
 end
 
--- Where the player is, as uiMapID and 0-100 map coordinates, or nil where the game won't say
--- (instances, or a value Forever keeps secret: the arithmetic errors and pcall turns that into nil).
-local function ReadPosition()        -- one function, not a new one each time this is asked (every two seconds)
-    local m = C_Map.GetBestMapForUnit("player")
-    local p = m and C_Map.GetPlayerMapPosition(m, "player")
-    if not p then return nil end
-    local px, py = p:GetXY()
-    return m, floor(px * 10000 + 0.5) / 100, floor(py * 10000 + 0.5) / 100
-end
-function YR.Position()
-    local ok, map, x, y = pcall(ReadPosition)
-    if ok and map then return map, x, y end
-end
-
 --- A value the game may keep secret (who leads the group, whether a unit is you, what was cast -
 --- where it restricts that): nil when it is, so a test on it is simply false instead of an error.
 function YR.Open(v)
@@ -50,11 +36,9 @@ function YR.Open(v)
     return v
 end
 
--- The two main switches: the routes (YR.RoutesOn, Guides.lua) and all of quality of life, this one.
--- With quality of life off every QoL option answers "off" whatever it's set to (your settings are
--- kept for when it's back on); what belongs to the routes and the window itself still answers.
-local LEVELLING = { minimapButton = true, logging = true, showSplits = true, deathSkipRelease = true, campReminder = true,
-    buyLater = true, sellGuard = true, groupPanel = true, groupAccept = true, groupShare = true, skipQuests = true, paceWatch = true }
+-- The main switch of all of quality of life. With it off every QoL option answers "off" whatever it's set to
+-- (your settings are kept for when it's back on); what belongs to the window itself still answers.
+local LEVELLING = { minimapButton = true }
 
 function YR.QoLOn()
     return YippRouteDB.qolOff ~= true
@@ -126,7 +110,7 @@ function YR.SetQoLOn(on)
     local was = YR.QoLOn()
     YippRouteDB.qolOff = (not on) and true or nil
     if (on and true or false) == was then return end
-    for _, apply in ipairs({ "XPBarApply", "TalentFadeApply", "InstanceHudApply", "RXPSkinApply", "DamageSkinApply", "BarHideApply", "SwingApply", "WindowScaleApply", "RecapApply", "ChatLogApply", "LootFeedApply", "TalentNotice" }) do
+    for _, apply in ipairs({ "XPBarApply", "TalentFadeApply", "DamageSkinApply", "BarHideApply", "SwingApply", "WindowScaleApply", "ChatLogApply", "LootFeedApply", "TalentNotice" }) do
         if YR[apply] then pcall(YR[apply]) end
     end
     for _, key in ipairs({ "bag", "reagentBag", "talents" }) do
@@ -142,7 +126,7 @@ end
 -- what counts). Being loaded is not enough where the other addon's feature is itself a choice: its
 -- own setting is read (through pcall: another addon's saved table may not be shaped as it was).
 --   EllesmereUI (a module per folder), Leatrix Plus (every feature off until its owner turns it on),
---   Naowh Forever (its settings aren't known here: loaded counts), NovaInstanceTracker.
+--   Naowh Forever (its settings aren't known here: loaded counts).
 local function Loaded(name)
     if not (C_AddOns and C_AddOns.IsAddOnLoaded) then return false end
     local ok, loaded = pcall(C_AddOns.IsAddOnLoaded, name)
@@ -197,18 +181,11 @@ local OTHERS = {
     talentFadeSlider = {
         { "EllesmereUI", function() return Loaded("EllesmereUIBlizzardSkin") and Flat("EllesmereUIDB", "reskinPlayerSpells") ~= false end },
     },
-    groupAccept = {
-        { "EllesmereUI", function() return Loaded("EllesmereUIQuestTracker") and InProfiles("EllesmereUIQuestTrackerDB", "questTracker", "autoAccept") == true end },
-        { "Leatrix Plus", function() return Leatrix("AutomateQuests") or Leatrix("NoSharedQuests") end },
-    },
     xpbar = {
         { "EllesmereUI", function() return Loaded("EllesmereUIActionBars") and InProfiles("EllesmereUIActionBarsDB", "useBlizzardDataBars") == false end },
         { "Naowh Forever", function() return Loaded("NaowhForever") end },
     },
-    instanceTrack = { { "NovaInstanceTracker", function() return Loaded("NovaInstanceTracker") end } },
-    restock = { { "Naowh Forever", function() return Loaded("NaowhForever") end } },
     trinketBar = { { "Naowh Forever", function() return Loaded("NaowhForever") end } },
-    campReminder = { { "Naowh Forever", function() return Loaded("NaowhForever") end } },
     remindTalents = { { "Naowh Forever", function() return Loaded("NaowhForever") end } },
     acceptInvites = {
         { "Leatrix Plus", function() return Leatrix("AcceptPartyFriends") or Leatrix("NoPartyInvites") end },
@@ -276,30 +253,26 @@ function YR.EllesmereForget() for k in pairs(others) do others[k] = nil end end
 -- What stays on is seen and harmless: tooltips, the flight timer, the camp icon, lines in chat.
 --   The one thing done for you unasked is a cinematic skipped (Cinematic.lua; the user's choice,
 --   2026-10-13): it takes nothing and changes nothing of yours, and says in chat that it did.
---   The buttons under the bank and mail windows are ours on Blizzard's windows (and float on their own
---   where a bag addon hides the bank's). The routes' own automation - release at a death skip, abandon
---   a skipped quest, share and accept route quests - acts for you, so turning the routes on is not
---   enough to turn those on. (Quest rewards are picked per class, off the same way: Rewards.lua.)
-local STARTS_OFF = { autoTrain = true, restock = true, bankAuto = true, levelShot = true, trinketBar = true,
-    groupBar = true, upgrades = true, talentMove = true, talentFadeSlider = true, xpbar = true,
-    deathRecap = true, chatLog = true, lootFeed = true, questLFG = true, alts = true, glimmer = true, instanceTrack = true,
+--   (Quest rewards are picked per class, off the same way: Rewards.lua.)
+local STARTS_OFF = { trinketBar = true, talentMove = true, talentFadeSlider = true, xpbar = true,
+    chatLog = true, lootFeed = true, questLFG = true, alts = true, glimmer = true,
     boatTimer = true, questItems = true,
     waypoint = true, waypointRXP = true,     -- (the world marker, Waypoint.lua)
     npcMarkers = true,                      -- (the nameplate markers, NpcMarkers.lua)
+    plateCC = true,                         -- (crowd control beside the plates' level badge, NpcMarkers.lua)
+    showSplits = true,                      -- (the level splits box, Splits.lua: it came on with the routes until 2026-11-18)
     questTips = true,                       -- (quests on NPC tooltips, QuestTips.lua)
-    paceWatch = true,                       -- (the level pace box under the guide, Pace.lua)
-    questSkip = true,                       -- (Skip quest in RestedXP's step menu, QuestSkip.lua)
-    editModeOutline = true,                 -- (outlines for Edit Mode's sheets, EditModeLook.lua)
-    craftRemind = true,                     -- (the craftable items line in chat, CraftRemind.lua)
     workout = true,                         -- (the level-up workout window, Workout.lua)
-    bankButton = true, mailButton = true, deathSkipRelease = true, skipQuests = true, groupShare = true, groupAccept = true }
+    trackSwap = true,                       -- (Find Herbs and Find Minerals taking turns: casts for you, Tracking.lua)
+    goldFarm = true,                        -- (the gold farm box, GoldFarm.lua: a box of ours on your screen)
+    nodePins = true,                        -- (minimap node pins, NodePins.lua: something of ours on the minimap)
+    profCooldowns = true,                   -- (profession cooldowns, Cooldowns.lua: a notice of ours on your screen)
+}
 YR.STARTS_OFF = STARTS_OFF
 
 --- What an option is before you've set it: on, unless it starts off or another addon does the same.
 function YR.OptionDefault(key)
     if STARTS_OFF[key] then return false end
-    -- recording runs and the level splits box are for levelling by a route: on with the routes
-    if key == "logging" or key == "showSplits" then return YR.RoutesOn ~= nil and YR.RoutesOn() or false end
     return YR.OtherHas(key) == nil
 end
 
@@ -307,7 +280,7 @@ end
 -- stands is set in Arrange alone): what they are is their default, whatever an older version stored - a camp icon
 -- or a bar left unlocked has no switch left to lock it with. (Camp.lua is the same file as Campfire's and keeps its
 -- unlocked preview; here it is never reached.)
-local SETTLED = { campLocked = true, trinketBarLocked = true, groupBarLocked = true, flightFace = true }
+local SETTLED = { campLocked = true, trinketBarLocked = true, flightFace = true }
 
 --- An option as you set it (or its default), whatever the main switch says: what the settings show.
 function YR.OptionSet(key)
@@ -317,15 +290,8 @@ function YR.OptionSet(key)
 end
 
 -- An option from the options page: on unless turned off (and off while its main switch is).
--- What is the routes' own: with the routes off none of it runs, whatever it is set to. (Recording and
--- the splits box ran on with the routes off on every account that had them written down as on - the
--- routes' page then says "none of it runs", and had no switch left to stop them.)
-local ROUTES_OWN = { logging = true, showSplits = true, deathSkipRelease = true, campReminder = true, buyLater = true,
-    sellGuard = true, groupPanel = true, groupAccept = true, groupShare = true, skipQuests = true, paceWatch = true,
-    questSkip = true }
 function YR.Option(key)
     if YippRouteDB.qolOff == true and not LEVELLING[key] then return false end
-    if ROUTES_OWN[key] and YR.RoutesOn and not YR.RoutesOn() then return false end
     return YR.OptionSet(key)
 end
 
@@ -422,7 +388,7 @@ end
 
 -- The window (its settings) is an addon of its own, Headstart_Options: load on
 -- demand, so its two hundred kilobytes of code are read the first time the window is asked for and
--- not at every login. The list of quest IDs /headstart scan asks about is in it too. An addon of its
+-- not at every login. An addon of its
 -- own has a table of its own: ours is handed over as HeadstartNS. Until it's loaded these stand in
 -- for the window's functions; loading replaces them (and sets YR.windowLoaded).
 HeadstartNS = YR
@@ -469,7 +435,7 @@ function YR.LoadSetup(say)
             for other in pairs(t) do if other ~= class then t[other] = nil end end
         end
     end
-    YR.Setup.Start(YR.freshChar)
+    YR.Setup.Start()
     return true
 end
 function YR.SetSetupOn(on)
@@ -485,7 +451,7 @@ end
 -- fears for the screen they had (the owner, 2026-10-15): Character setup puts this character's bars, macros
 -- and interface back as they were before its first change (Headstart_Setup, YS.PutBackEverything), then
 -- quality of life and Character setup go off - each feature puts back what it changed as it goes off.
--- The levelling routes stay: they change nothing on the screen. Asked first.
+-- Asked first.
 function YR.PutBackEverything()
     if InCombatLockdown() then YR.Print("not in a fight: put it back when the fight is over.") return false end
     local c = YippSetupCharDB
@@ -496,7 +462,7 @@ function YR.PutBackEverything()
     end
     YR.SetSetupOn(false)
     YR.SetQoLOn(false)
-    YR.Print("put back: quality of life and Character setup are off. The levelling routes stay (the Routes tab).")
+    YR.Print("put back: quality of life and Character setup are off.")
     if YR.RefreshWindow then YR:RefreshWindow() end
     return true
 end
@@ -506,7 +472,7 @@ local PUTBACK = {
     text = "Headstart: put back everything it changed?\n\nQuality of life and Character setup go off, and each feature puts"
         .. " back what it changed. On this character, the bars, macros, key bindings, game settings, Edit Mode layout and"
         .. " chat windows go back to how they were before Headstart first changed them (an addon can't place mounts or"
-        .. " toys on bars).\n\nOther characters: log in on each and put back there too. The levelling routes stay.",
+        .. " toys on bars).\n\nOther characters: log in on each and put back there too.",
     button1 = "Put back",
     button2 = "Cancel",
     OnAccept = function() YR.PutBackEverything() end,
@@ -532,7 +498,7 @@ function YR:ShowSettingsTab(key) if YR.LoadWindow() then YR:ShowSettingsTab(key)
 --- with every other window, and it was written down as seen without ever having been - the user,
 --- 2026-10-13, a new install's very first login.) Closed before that, it is put up once more; still
 --- not seen, the next login asks again.
---- What Headstart says by itself at a login (the reminders: trainer, talents, repairs, crafts) waits on
+--- What Headstart says by itself at a login (the reminders: trainer, talents, repairs) waits on
 --- that login until the welcome is answered or closed: the first thing on a new install is the question
 --- of what to turn on, not four lines from things nobody turned on yet (YR.AfterWelcome).
 local welcomeLive, welcomeLooking, afterWelcome, welcomeHooked = false, false, nil, {}
@@ -638,21 +604,12 @@ SLASH_HEADSTART1 = "/headstart"
 SLASH_HEADSTART2 = "/yroute"   -- its name before it was Headstart
 SlashCmdList.HEADSTART = function(msg)
     local cmd, arg = strsplit(" ", strtrim(msg or ""):lower(), 2)
-    if cmd == "scan" then
-        -- the quest IDs it asks about are in the window's addon
-        if arg == "stop" then YR:StopScan() elseif YR.LoadWindow() then YR:StartScan() end
-    elseif cmd == "log" then
-        YR:SetLogging(arg ~= "off")
+    if cmd == "flight" then
+        YR:PreviewFlight()
     elseif cmd == "splits" then
         if arg == "reset" then YR:ResetSplits() else YR:ShowSplits(arg ~= "off") end
-    elseif cmd == "flight" then
-        YR:PreviewFlight()
-    elseif cmd == "restock" then
-        if MerchantFrame and MerchantFrame:IsShown() then YR.Restock(true) else YR.Print("open a vendor first.") end
     elseif cmd == "trainer" then
         YR.Print(YR.TrainerLine() or "nothing new at your class trainer.")
-    elseif cmd == "upgrades" then
-        YR.ScanUpgrades()
     elseif cmd == "qol" then
         if arg == "on" or arg == "off" then
             YR.SetQoLOn(arg == "on")
@@ -660,14 +617,6 @@ SlashCmdList.HEADSTART = function(msg)
             YR.Print("Headstart's quality of life is " .. (YR.QoLOn() and "on" or "off")
                 .. " for this account: /headstart qol on|off (then /reload).")
         end
-    elseif cmd == "routes" then
-        if arg == "on" or arg == "off" then
-            YR.SetRoutesOn(arg == "on")
-        else
-            YR.Print("Headstart routes are " .. (YR.RoutesOn() and "on" or "off")
-                .. " for this account: /headstart routes on|off (then /reload).")
-        end
-        YR:RefreshWindow()
     elseif cmd == "plan" then
         if YR.SetupOn() and YR.LoadSetup(true) then YR.OpenPlanner()
         elseif not YR.SetupOn() then YR.Print("Character setup is off: turn it on in /headstart, Character setup.") end
@@ -687,17 +636,27 @@ SlashCmdList.HEADSTART = function(msg)
         elseif not YR.SetupOn() then YR.Print("the macro helper is part of Character setup: turn that on in /headstart, Character setup.") end
     elseif cmd == "inv" or cmd == "invite" then
         YR.InviteTarget()
-    elseif cmd == "instances" or cmd == "inst" then
-        if arg == "id" then YR.InstanceIDDebug() elseif YR.LoadWindow() then YR.InstanceLogToggle() end
     elseif cmd == "glimmer" then
         YR.GlimmerDebug()
-    elseif cmd == "repair" then
-        YR.RepairDebug()
+    elseif cmd == "track" then
+        -- Herb and ore tracking (Tracking.lua): /headstart track on|off, or alone to switch it
+        if arg == "on" or arg == "off" then YR.SetTrackSwap(arg == "on", true) else YR.SetTrackSwap(not YR.TrackSwapOn(), true) end
+    elseif cmd == "pins" then
+        -- Minimap node pins (NodePins.lua): /headstart pins clear takes every pin away
+        if arg == "clear" then
+            YR.NodePinsClear()
+            YR.Print("minimap node pins cleared.")
+        else
+            YR.Print(YR.NodePinsCount() .. " minimap node pins. /headstart pins clear takes them away.")
+        end
     elseif cmd == "boats" then
         YR.BoatsCommand(arg)
     elseif cmd == "workout" then
         -- the level-up workout's window now: what you owe, or one for your level (Workout.lua)
         YR.WorkoutNow()
+    elseif cmd == "cd" or cmd == "cooldowns" then
+        -- your profession cooldowns, every character's, on screen now (Cooldowns.lua)
+        YR.ProfCDNow()
     elseif cmd == "putback" then
         YR.AskPutBack()
     elseif cmd == "range" then
@@ -723,11 +682,10 @@ SlashCmdList.HEADSTART = function(msg)
         YR.QuestLFGToggle()
     elseif cmd == "loot" then
         YR.LootLogToggle()
+    elseif cmd == "farm" then
+        YR.GoldFarmCommand(arg)
     elseif cmd == "chat" then
         YR.ChatLogToggle()
-    elseif cmd == "death" then
-        if arg == "debug" then YR.RecapDebug()
-        elseif not YR.RecapShow() then YR.Print("no death recorded for this character yet.") end
     elseif cmd == "gear" then
         YR.UseGearSet(arg)
     elseif cmd == "move" or cmd == "arrange" then
@@ -758,20 +716,6 @@ SlashCmdList.HEADSTART = function(msg)
         YR.ShowTrinketBar(YR.Option("trinketBar"))
     elseif cmd == "leave" then
         YR.LeaveGroup()
-    elseif cmd == "skip" or cmd == "unskip" then
-        -- the quest of the step you're on skipped, or the last skip put back (QuestSkip.lua)
-        if not YR.Option("questSkip") then
-            YR.Print("turn on Skip quest first: the Routes tab, Settings, Routes.")
-        elseif cmd == "skip" then
-            YR.QuestSkip()
-        else
-            YR.QuestUnskip()
-        end
-    elseif cmd == "mail" then
-        if YR.MailIsOpen() then YR.MailToAlt(true) else YR.Print("open a mailbox first.") end
-    elseif cmd == "bank" then
-        YR.DepositToBank(true)
-        if not YR.BankIsOpen() then YR.Print("open the bank first.") end
     elseif cmd == "camp" then
         if arg == "lock" or arg == "unlock" then
             YR.Print("the campfire icon is moved in Arrange: /headstart move.")
@@ -784,15 +728,12 @@ SlashCmdList.HEADSTART = function(msg)
             YR.SetCampIcon(not YR.Option("camp"))
             YR.Print("the campfire icon is " .. (YR.Option("camp") and "on." or "off."))
         end
-    elseif cmd == "status" then
-        YR:ScanStatus()
-        YR:LogStatus()
-        YR.Print("/headstart - the window; /hs - Settings; /headstart scan (stop) - ask the server about every known quest;"
-            .. " /headstart log on|off; /headstart splits on|off|reset; /headstart flight - a sample flight bar to move;"
-            .. " /headstart camp (unlock|lock|always|debug) - the campfire icon; /headstart bank - deposit at an open bank; /headstart mail - mail them to your alt;"
-            .. " /headstart routes on|off - Headstart routes in RestedXP; /headstart inv - invite your target; /headstart leave - leave the group; /headstart plan - plan your bars;"
-            .. " /headstart restock - buy what you keep at this vendor; /headstart trainer - what's new at the trainer;"
-            .. " /headstart upgrades - look through your bags for better gear; /headstart death - what happened the last time you died; /headstart chat - the chat log; /headstart loot - the loot log; /headstart perf - what Headstart costs, measured by the game; /headstart alts - your other characters' bags, bank, gold and currencies (/headstart gold: just the gold); /headstart profile [name] - switch this character to another of the class's profiles; /headstart macro - the macro helper: your class's usual macros made by ticking boxes; /headstart start - the tour of Headstart's window; /headstart transfer - your settings as a text, to move them to another install; /headstart putback - put back everything Headstart changed (asks first); /headstart way 45 62 - a map pin there (/headstart way alone takes it away); /headstart way log - what the world marker followed and why; /headstart range - how far your target is, and how that was told")
+    elseif cmd == "status" or cmd == "help" then
+        YR.Print("/headstart - the window; /hs - Settings; /headstart flight - a sample flight bar to move;"
+            .. " /headstart camp (unlock|lock|always|debug) - the campfire icon;"
+            .. " /headstart inv - invite your target; /headstart leave - leave the group; /headstart plan - plan your bars;"
+            .. " /headstart trainer - what's new at the trainer; /headstart splits on|off|reset - the level splits;"
+            .. " /headstart chat - the chat log; /headstart loot - the loot log; /headstart farm - gold farm on or off (/headstart farm pause, /headstart farm reset, /headstart farm log); /headstart perf - what Headstart costs, measured by the game; /headstart alts - your other characters' bags, bank, gold and currencies (/headstart gold: just the gold); /headstart profile [name] - switch this character to another of the class's profiles; /headstart macro - the macro helper: your class's usual macros made by ticking boxes; /headstart start - the tour of Headstart's window; /headstart transfer - your settings as a text, to move them to another install; /headstart putback - put back everything Headstart changed (asks first); /headstart way 45 62 - a map pin there (/headstart way alone takes it away); /headstart way log - what the world marker followed and why; /headstart range - how far your target is, and how that was told; /headstart track on|off - Find Herbs and Find Minerals taking turns on the minimap; /headstart pins clear - take the minimap node pins away; /headstart cd - your profession cooldowns (Salt Shaker, Mooncloth, transmutes) on screen")
     else
         YR:ToggleWindow()
     end
@@ -803,8 +744,7 @@ end
 -- Defaults changed to "off until you turn it on" (see STARTS_OFF). An account that had Headstart
 -- before that keeps everything as it was: once, each of those options you never touched is written
 -- down as what it was then. A new install starts quiet, and is asked what it wants (the welcome window).
-local WAS_ON = { "restock", "bankAuto", "levelShot", "trinketBar", "groupBar", "upgrades", "talentMove", "talentFadeSlider" }
-local WAS_ON_3 = { "bankButton", "mailButton", "deathSkipRelease", "skipQuests", "groupShare", "groupAccept" }
+local WAS_ON = { "trinketBar", "talentMove", "talentFadeSlider" }
 -- "On, unless another addon did it" cannot be answered as Headstart loads: the addons that sort after
 -- it (Leatrix Plus, Naowh Forever, NovaInstanceTracker) are not in yet, and each of these was written
 -- down as on whatever they did - for good, since the latch runs once. So those keys wait for the login
@@ -824,27 +764,29 @@ function YR.LatchOthers()
     end
     latchLater = {}
 end
+-- Auto-train (Trainer.lua, taken out 2026-11-18) switched RestedXP's trainer automation off while it was on, and
+-- remembered that it had been on: given back once at the login, as switching auto-train off always did.
+function YR.GiveBackRxpTrainer()
+    if not YippRouteDB.rxpTrainerWasOn then return end
+    local rxp = _G.RXP
+    local p = type(rxp) == "table" and type(rxp.settings) == "table" and rxp.settings.profile
+    if type(p) ~= "table" then return end
+    p.enableTrainerAutomation = true
+    YippRouteDB.rxpTrainerWasOn = nil
+end
 function YR.Latch(fresh)
     local db = YippRouteDB
+    -- The level splits box came on with the routes, unless you set it (Core's OptionDefault until 2026-11-18); it starts
+    -- off now that the routes are gone. An account that had the routes on and never touched it keeps it on.
+    if db.showSplits == nil and db.routes == true then db.showSplits = true end
     local was = tonumber(db.quiet) or 0
     if was >= 5 then return end
     db.quiet = 5
-    -- 5: Craftable items became something you turn on (the owner, 2026-10-30). An account that had Headstart
-    -- keeps it as it was (on, unless another addon did it).
-    if not fresh and db.craftRemind == nil then latchLater[#latchLater + 1] = "craftRemind" end
-    if was >= 4 then return end
-    -- 4: the instance tracker became something you turn on (the owner, 2026-10-14). An account that had
-    -- Headstart keeps it as it was (on, unless another addon did it).
-    if not fresh and db.instanceTrack == nil then latchLater[#latchLater + 1] = "instanceTrack" end
+    -- 5 and 4: Craftable items and the instance tracker became things you turn on (both taken out 2026-11-18).
     if was >= 3 then return end
-    -- 3: the bank and mail buttons, the routes' own automation and quest reward picking became things
-    -- you turn on. An account that had Headstart keeps each as it was (on, unless another addon did it).
-    if not fresh then
-        for _, key in ipairs(WAS_ON_3) do
-            if db[key] == nil then latchLater[#latchLater + 1] = key end
-        end
-        if db.pickRewards == nil then db.pickRewards = true end
-    end
+    -- 3: quest reward picking became something you turn on (with the bank and mail buttons and the routes' own
+    -- automation, all taken out since). An account that had Headstart keeps it as it was.
+    if not fresh and db.pickRewards == nil then db.pickRewards = true end
     if was >= 2 then return end
     -- 2: Character setup became something you turn on. An account that had Headstart keeps it on.
     if not fresh and db.setupOn == nil then db.setupOn = true end
@@ -856,11 +798,9 @@ function YR.Latch(fresh)
     for _, key in ipairs(WAS_ON) do
         if db[key] == nil then latchLater[#latchLater + 1] = key end
     end
-    for _, key in ipairs({ "acceptInvites", "whisperInvite", "acceptFrom" }) do
+    for _, key in ipairs({ "acceptInvites", "whisperInvite" }) do
         if db[key] == nil then db[key] = "friends" end
     end
-    if db.showSplits == nil then db.showSplits = true end
-    if db.logging == nil then db.logging = true end
     if type(db.xpbar) ~= "table" then db.xpbar = {} end
     if db.xpbar.on == nil then latchLater[#latchLater + 1] = "xpbar" end
 end
@@ -880,17 +820,11 @@ f:SetScript("OnEvent", function(_, event, name)
     if event == "PLAYER_LOGIN" then
         f:UnregisterEvent("PLAYER_LOGIN")
         YR.LatchOthers()
+        YR.GiveBackRxpTrainer()
         YR.partsReady = true
         YR.ApplyParts()
         YR.WelcomeFirst()
         return
-    end
-    -- The window's addon has just been read in, its saved file with it: what /headstart scan found
-    -- lives there now (it was two megabytes in the account's file, read at every login).
-    if name == "Headstart_Options" and type(YippRouteDB) == "table" and YippRouteDB.scan ~= nil then
-        _G.HeadstartScanDB = type(_G.HeadstartScanDB) == "table" and _G.HeadstartScanDB or {}
-        if _G.HeadstartScanDB.scan == nil then _G.HeadstartScanDB.scan = YippRouteDB.scan end
-        YippRouteDB.scan = nil
     end
     YR.EllesmereForget()             -- an addon loaded: what EllesmereUI has may be different now
     if started and YR.partsReady then YR.SettingChanged() end      -- and so may what of ours is wanted
@@ -898,11 +832,9 @@ f:SetScript("OnEvent", function(_, event, name)
     started = true
     local fresh = YippRouteDB == nil
     YippRouteDB = YippRouteDB or {}
-    YippRouteDB.runs = YippRouteDB.runs or {}
     if YR.Style and YR.Style.Theme then YR.Style.Theme() end       -- the accent you chose, before any window is made
     YR.Latch(fresh)
     -- the saved tables every part keeps this character's and the classes' things in
-    YR.freshChar = YippSetupCharDB == nil        -- this character's first login with Headstart
     YippSetupDB = YippSetupDB or {}
     YippSetupCharDB = YippSetupCharDB or {}
     if YR.SetupOn() then YR.LoadSetup() end
@@ -910,7 +842,7 @@ f:SetScript("OnEvent", function(_, event, name)
     -- (some three thousand small tables). The setup addon's tables are trimmed where it is loaded (YR.LoadSetup).
     local _, class = UnitClass("player")
     if YR.TrainerSpellsOnly then YR.TrainerSpellsOnly(class) end       -- (made per class as asked for: Data/TrainerSpells.lua)
-    for _, name in ipairs({ "TrainerSpells", "RestockData" }) do
+    for _, name in ipairs({ "TrainerSpells" }) do
         local t = YR[name]
         if class and type(t) == "table" and t[class] ~= nil then
             for other in pairs(t) do if other ~= class then t[other] = nil end end
@@ -927,55 +859,36 @@ f:SetScript("OnEvent", function(_, event, name)
             C_Timer.After(0, function() error(err, 0) end)
         end
     end
-    Start(YR.RegisterGuides, YR)
-    Start(YR.RegisterExtras, YR)
-    Start(YR.StartLog, YR)
-    Start(YR.StartRunStore)
-    Start(YR.HookTooltips, YR)
-    Start(YR.StartSplits, YR)
-    Start(YR.StartPace)
-    Start(YR.StartGroup, YR)
     Start(YR.StartCamp)
-    Start(YR.StartBank)
-    Start(YR.StartMail)
-    Start(YR.StartRestock)
     Start(YR.StartReminders)
     Start(YR.StartWorkout)
     Start(YR.StartWhisper)
-    Start(YR.StartSim)
-    Start(YR.StartUpgrades)
     Start(YR.StartTrinkets)
-    Start(YR.StartInstances)
     Start(YR.StartXPBar)
-    Start(YR.StartRXPSkin)
+    Start(YR.StartSplits, YR)
     Start(YR.StartDamageSkin)
     Start(YR.StartMovers)
     Start(YR.StartTalentFade)
     Start(YR.StartBarHide)
     Start(YR.StartPowerFlash)
-    Start(YR.StartEditModeLook)
     Start(YR.StartSwing)
     Start(YR.StartJourney)
-    Start(YR.StartRecap)
     Start(YR.StartChatLog)
     Start(YR.StartLootFeed)
+    Start(YR.StartGoldFarm)
     Start(YR.StartQuestLFG)
     Start(YR.StartAlts)
-    Start(YR.StartCraftRemind)
     Start(YR.StartGlimmer)
+    Start(YR.StartNodePins)
     Start(YR.StartQuickGroup)
     if YR.Style then YR.Style.Changed = YR.SettingChanged end
     Start(YR.BuildMinimapButton, YR)
     Start(YR.BuildOptions, YR)   -- last: Blizzard's options API is the part most likely to differ on this client
     -- every part that is wanted comes on at the login proper, when every other addon is in too (what
     -- another addon does decides some of our defaults) and the character can be asked about
-    -- scan results still in the account's file: the window's addon is loaded once, a little after the
-    -- login, so they move to its file (after that this never runs again)
-    if YippRouteDB.scan ~= nil then
-        C_Timer.After(10, function() if YippRouteDB.scan ~= nil and not InCombatLockdown() then YR.LoadWindow() end end)
-    end
     if IsLoggedIn and IsLoggedIn() then
         YR.LatchOthers()
+        YR.GiveBackRxpTrainer()
         YR.partsReady = true
         YR.ApplyParts()
     else

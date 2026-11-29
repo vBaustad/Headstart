@@ -52,7 +52,7 @@ strtrim = function(s) return s end
 floor = math.floor
 wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 -- the options that are off until turned on, on: the features are what is tested here
-YippRouteDB = { restock = true, bankAuto = true, levelShot = true, trinketBar = true, groupBar = true, upgrades = true, talentMove = true, talentFadeSlider = true, acceptInvites = "friends", whisperInvite = "friends", acceptFrom = "friends", showSplits = true, logging = true, xpbar = { on = true } }
+YippRouteDB = { trinketBar = true, talentMove = true, talentFadeSlider = true, acceptInvites = "friends", whisperInvite = "friends", xpbar = { on = true } }
 NOW = 1000
 function GetTime() return NOW end
 XP, XPMAX, LEVEL, RESTED = 1000, 4000, 18, 600
@@ -182,10 +182,8 @@ function print() end
     lua.execute("LOADED = {} ASKS = 0 C_AddOns = { IsAddOnLoaded = function(n) ASKS = ASKS + 1 return LOADED[n] == true end }")
     YR.EllesmereForget()
     g.YippRouteDB.xpbar.on = None
-    for key in ("restock", "trinketBar", "levelShot"):
-        g.YippRouteDB[key] = None
-    check(not YR.XPBarOn() and not YR.Option("restock") and not YR.Option("trinketBar") and not YR.Option("levelShot"),
-          "never set: our XP bar, restock, trinket buttons and screenshots are off until you turn them on")
+    g.YippRouteDB.trinketBar = None
+    check(not YR.XPBarOn() and not YR.Option("trinketBar"), "never set: our XP bar and the trinket buttons are off until you turn them on")
     check(YR.Option("flightTimer") and YR.Option("durability") and YR.Option("camp"),
           "what is seen and harmless is on: the flight timer, the durability line, the camp icon")
     asked = g.ASKS
@@ -205,9 +203,7 @@ function print() end
     lua.execute("LeaPlusDB.ShowFlightTimes = 'On'")
     YR.EllesmereForget()
     check(not YR.Option("flightTimer") and YR.OtherHas("flightTimer") == "Leatrix Plus", "its flight times on: ours starts off, and we can say who has it")
-    lua.execute("LOADED = { NovaInstanceTracker = true } LeaPlusDB = nil")
-    YR.EllesmereForget()
-    check(not YR.Option("instanceTrack"), "NovaInstanceTracker loaded: our instance tracker starts off")
+    lua.execute("LeaPlusDB = nil")
     lua.execute("LOADED = { EllesmereUIForeverEssentials = true }")
     YR.EllesmereForget()
     g.YippRouteDB.flightTimer = True
@@ -249,76 +245,51 @@ function print() end
     YR.EllesmereForget()
     YR.Latch(True)
     db = g.YippRouteDB
-    check(db.welcome is True and db.restock is None and not YR.Option("restock") and not YR.Option("bankAuto")
-          and not YR.XPBarOn() and not YR.Option("logging") and not YR.Option("craftRemind"),
-          "a new install: quiet (no restock, no banking, no XP bar, no run log, no craftable items line), and Get started is shown")
-    # nothing that acts for you or stands on one of Blizzard's windows, also once the routes are turned on
-    db.routes = True
-    acting = [k for k in ("bankButton", "mailButton", "deathSkipRelease", "skipQuests", "groupShare", "groupAccept", "autoTrain", "restock",
-                          "bankAuto", "levelShot") if YR.Option(k)]
-    check(acting == [] and db.pickRewards is None and db.quiet == 5,
-          f"a new install with the routes turned on: still nothing that acts for you, and no button of ours on the bank or the mailbox ({acting})")
-    db.routes = None
-    lua.execute("YippRouteDB = { runs = {} }")
+    check(db.welcome is True and not YR.XPBarOn() and not YR.Option("trinketBar") and db.pickRewards is None and db.setupOn is None
+          and db.quiet == 5,
+          "a new install: quiet (no XP bar, no trinket buttons, no reward picking, no Character setup), and Get started is shown")
+    lua.execute("YippRouteDB = {}")
     YR.Latch(False)
     db = g.YippRouteDB
     # what depends on another addon waits for the login: the addons that sort after Headstart are not in
     # yet as it loads, and each of these was written down as on whatever they did
-    check(db.restock is None and db.bankButton is None and db.xpbar.on is None and db.craftRemind is None and db.quiet == 5
-          and db.setupOn is True,
+    check(db.trinketBar is None and db.xpbar.on is None and db.quiet == 5 and db.setupOn is True and db.pickRewards is True,
           "as Headstart loads: what another addon may have is not answered yet (the rest of the latch is)")
     YR.LatchOthers()
-    check(db.welcome is None and db.restock is True and db.bankAuto is True and db.trinketBar is True
-          and db.acceptInvites == "friends" and db.acceptFrom == "friends" and db.xpbar.on is True and db.showSplits is True,
+    check(db.welcome is None and db.trinketBar is True and db.talentMove is True and db.talentFadeSlider is True
+          and db.acceptInvites == "friends" and db.whisperInvite == "friends" and db.xpbar.on is True,
           "an account that had Headstart: each option never touched is written down as it was (on)")
-    check(db.instanceTrack is True, "an account that had Headstart keeps its instance tracker on (it starts off on a new install)")
-    check(db.craftRemind is True and YR.Option("craftRemind"),
-          "and its craftable items line on (it starts off on a new install)")
-    check(db.bankButton is True and db.mailButton is True and db.deathSkipRelease is True and db.skipQuests is True and db.groupShare is True
-          and db.groupAccept is True and db.pickRewards is True,
-          "and so are the ones that came to start off later: the bank and mail buttons, the routes' automation, reward picking")
-    # an account already latched once (quiet 2) gets only the newer ones written down, and what it turned off stays off
-    lua.execute("YippRouteDB = { runs = {}, quiet = 2, mailButton = false }")
+    # an account already latched once (quiet 2) gets only the newer one written down, and what it turned off stays off
+    lua.execute("YippRouteDB = { quiet = 2, pickRewards = false }")
     YR.Latch(False)
     YR.LatchOthers()
     db = g.YippRouteDB
-    check(db.quiet == 5 and db.bankButton is True and db.mailButton is False and db.pickRewards is True and db.restock is None,
-          "an account from the version before: the newer ones kept on, a choice of its own left alone, nothing older written again")
-    # an account at quiet 4 (Headstart 0.10): only Craftable items is written down - on, or as it chose
-    lua.execute("YippRouteDB = { runs = {}, quiet = 4 }")
+    check(db.quiet == 5 and db.pickRewards is False and db.setupOn is None and db.trinketBar is None,
+          "an account from the version before: a choice of its own left alone, nothing older written again")
+    lua.execute("YippRouteDB = { quiet = 2 }")
+    YR.Latch(False)
+    check(g.YippRouteDB.pickRewards is True, "and reward picking kept on where it never chose")
+    # 4 and 5 (Craftable items and the instance tracker, both taken out since): nothing but the number
+    lua.execute("YippRouteDB = { quiet = 4 }")
     YR.Latch(False)
     YR.LatchOthers()
     db = g.YippRouteDB
-    check(db.quiet == 5 and db.craftRemind is True and db.instanceTrack is None and db.bankButton is None,
-          "an account from 0.10: its craftable items line kept on, nothing older written again")
-    lua.execute("YippRouteDB = { runs = {}, quiet = 4, craftRemind = false }")
-    YR.Latch(False)
-    YR.LatchOthers()
-    check(g.YippRouteDB.craftRemind is False, "one that had turned it off keeps it off")
-    lua.execute("YippRouteDB = { runs = {}, quiet = 5 }")
-    YR.Latch(False)
-    YR.LatchOthers()
-    check(g.YippRouteDB.craftRemind is None and not YR.Option("craftRemind"),
-          "a file already at 5 (a new install, or YippYapp-oppsett's Classic as new): nothing written, the line off")
+    check(db.quiet == 5 and db.pickRewards is None and db.trinketBar is None, "an account from 0.10: nothing written but the number")
     # another addon that loads after Headstart does one of them: seen at the login, and ours is left off
     g.HEADSTART_T = YR
-    lua.execute("""YippRouteDB = { runs = {}, quiet = 2 }
+    lua.execute("""YippRouteDB = {}
         OTHER_WAS = HEADSTART_T.OtherHas
-        HEADSTART_T.OtherHas = function(key) if key == "groupAccept" or key == "bankButton" then return "Another addon" end return OTHER_WAS(key) end""")
+        HEADSTART_T.OtherHas = function(key) if key == "trinketBar" then return "Another addon" end return OTHER_WAS(key) end""")
     YR.Latch(False)
     YR.LatchOthers()
     db = g.YippRouteDB
     lua.execute("HEADSTART_T.OtherHas = OTHER_WAS")
-    check(db.groupAccept is False and db.bankButton is False and db.mailButton is True and db.groupShare is True,
+    check(db.trinketBar is False and db.talentMove is True,
           "another addon does it (one that loads after Headstart): ours is written down as off, the rest as on")
-    lua.execute("YippRouteDB = { runs = {} } ")
+    lua.execute("YippRouteDB.trinketBar = nil")
     YR.Latch(False)
     YR.LatchOthers()
-    db = g.YippRouteDB
-    lua.execute("YippRouteDB.restock = nil")
-    YR.Latch(False)
-    YR.LatchOthers()
-    check(g.YippRouteDB.restock is None, "once only: it isn't written again on a later login")
+    check(g.YippRouteDB.trinketBar is None, "once only: it isn't written again on a later login")
     lua.execute("YippRouteDB = KEPT_DB")
     # colours and text come as sets
     d = YR.XPBarDB()

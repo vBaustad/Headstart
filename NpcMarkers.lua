@@ -355,3 +355,52 @@ end, {
         MarkAll()
     end,
 })
+
+-- ---------------------------------------------------------------------------
+-- Nameplate crowd control: the game's icon for a Sap, a stun or a fear on an enemy's plate, set beside Forever's
+-- level badge instead of under it (the owner's screenshot, 2026-11-10). Blizzard_NamePlateUnitFrame.lua
+-- (UpdateControlAnchors) moves the icon past the badge only when the badge is anchored by its "RIGHT"; Forever's
+-- badge (PlayerLevelDiffFrame, Camelot's NameplateLevelFrame.xml) is anchored "TOPRIGHT", so the icon stays at the
+-- health bar's end and the badge, at frame level 50, is drawn over it.
+--   Account option plateCC (off until turned on: it moves a piece of Blizzard's plates). Free while off: plates are
+--   listened for only while it is on; each plate's layout and its badge's OnShow are hooked the first time it is
+--   seen with this on (a hook can't be taken off), and do nothing while it is off. Off again, a plate's next layout
+--   is Blizzard's own.
+local function CCOn() return YR.QoLOn() and YR.Option("plateCC") end
+local ccHooked = setmetatable({}, { __mode = "k" })     -- the plates' frames hooked already
+
+local function Beside(uf)
+    if not CCOn() then return end
+    local auras, badge = uf.AurasFrame, uf.PlayerLevelDiffFrame
+    if type(auras) ~= "table" or type(badge) ~= "table" or not badge:IsShown() then return end
+    local list, loc = auras.CrowdControlListFrame, auras.LossOfControlFrame
+    if list then list:ClearAllPoints() list:SetPoint("LEFT", badge, "RIGHT", 5, 0) end
+    if loc then loc:ClearAllPoints() loc:SetPoint("LEFT", badge, "RIGHT", 5, 0) end
+end
+local function Place(uf) pcall(Beside, uf) end
+
+local function HookPlate(unit)
+    local plate = PlateOf(unit)
+    local uf = type(plate) == "table" and plate.UnitFrame
+    if type(uf) ~= "table" then return end
+    if not ccHooked[uf] then
+        ccHooked[uf] = true
+        if type(uf.UpdateControlAnchors) == "function" then hooksecurefunc(uf, "UpdateControlAnchors", Place) end
+        local badge = uf.PlayerLevelDiffFrame
+        -- (the badge can show after the layout ran: then the icon goes beside it)
+        if type(badge) == "table" and badge.HookScript then badge:HookScript("OnShow", function() Place(uf) end) end
+    end
+    Place(uf)
+end
+
+YR.Part(CCOn, { "NAME_PLATE_UNIT_ADDED" }, function(_, _, unit)
+    if type(unit) == "string" then pcall(HookPlate, unit) end
+end, {
+    start = function()                  -- the plates already up
+        local np = C_NamePlate
+        for _, plate in ipairs(np and Ask(np.GetNamePlates) or {}) do
+            local unit = type(plate) == "table" and Plain(plate.namePlateUnitToken)
+            if type(unit) == "string" then pcall(HookPlate, unit) end
+        end
+    end,
+})

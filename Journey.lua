@@ -47,6 +47,10 @@ local money, session = nil, 0
 local onTaxi, inGroup = false, false
 local merchant, trainer, taxiMap, mail = false, false, false, false
 local lootUntil, repairUntil, questOwed = 0, 0, 0
+-- (a flight's fare is taken as the flight starts, a moment after the flight map shut on the click that picked it:
+-- read at the next look it went down as "other", and not one fare was ever counted a flight - the owner's level-50
+-- journey, 2026-11-14)
+local taxiUntil = 0
 local jumpHooked, repairHooked, chatHooked
 local hourAt, hourNow = 0, 0
 
@@ -100,7 +104,7 @@ local function Money()
         Add(J.gold, clock <= lootUntil and "loot" or merchant and "vendor" or mail and "mail" or "other", by)
     else
         by = -by
-        Add(J.spent, trainer and "train" or taxiMap and "flight" or (merchant and clock <= repairUntil) and "repair"
+        Add(J.spent, trainer and "train" or (taxiMap or clock <= taxiUntil) and "flight" or (merchant and clock <= repairUntil) and "repair"
             or merchant and "vendor" or "other", by)
     end
 end
@@ -361,7 +365,7 @@ local function OnEvent(_, event, a, b, c)
         trainer = false
         Saddle()
     elseif event == "TAXIMAP_OPENED" then taxiMap = true
-    elseif event == "TAXIMAP_CLOSED" then taxiMap = false
+    elseif event == "TAXIMAP_CLOSED" then taxiMap, taxiUntil = false, GetTime() + 3
     elseif event == "MAIL_SHOW" then mail = true
     elseif event == "MAIL_CLOSED" then mail = false
     elseif event == "LOOT_OPENED" then lootUntil = GetTime() + 600

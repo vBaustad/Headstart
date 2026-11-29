@@ -73,8 +73,7 @@ def run():
     YR.LoadSetup()
     check(len(g.LOADS) == 1, "and loaded once")
     lua.execute("C_AddOns.LoadAddOn = nil")
-    check(YR.windowLoaded is None and YR.QUEST_IDS is None and g.HeadstartWindow is None,
-          "after login: no window and no quest list in memory")
+    check(YR.windowLoaded is None and g.HeadstartWindow is None, "after login: no window in memory")
     YR.RefreshWindow(YR)
     check(g.HeadstartWindow is None, "asking the window to draw again loads nothing")
 
@@ -89,8 +88,8 @@ def run():
     said = " ".join(lua.eval("SAID").values())
     check(g.ASKS == 2 and "turned off" in said and g.HeadstartWindow is None,
           f"the window's addon turned off: asked for once each time, and said so ({g.ASKS})")
-    g.SlashCmdList.HEADSTART("scan")
-    check(g.ASKS == 3 and YR.QUEST_IDS is None, "/headstart scan without it: asked for, nothing scanned, no error")
+    g.SlashCmdList.HEADSTART("")
+    check(g.ASKS == 3 and g.HeadstartWindow is None, "/headstart without it: asked for, no error")
 
     # there: loaded by the first ask, then never asked for again
     g.OPTIONS = lua.table(*[open(f, encoding="utf-8").read() for f in files(os.path.join(ROOT, "Headstart_Options"),
@@ -106,7 +105,6 @@ def run():
     g.SlashCmdList.HEADSTARTSETTINGS()
     check(g.ASKS == 1 and YR.windowLoaded is True and g.HeadstartWindow is not None and g.HeadstartWindow.hidden is False,
           "/hs loads the window's addon and opens the window")
-    check(YR.QUEST_IDS is not None, "the quest list came with it")
     for page in ("routes", "where", "run", "share", "route", "settings", "instances", "trainer"):
         YR.ToggleWindow(YR, page)
     check(YR.WindowTab() == "qol", "QoL's pages are on the QoL tab")
@@ -116,9 +114,8 @@ def run():
     YR.ToggleWindow(YR, "setup")
     check(YR.WindowTab() == "setup", "off: the tab still opens (on its switch)")
     g.YippRouteDB.setupOn = True
-    g.YippRouteDB.routes = False
     YR.ToggleWindow(YR, "run")
-    check(YR.WindowTab() == "levelling", "Levelling with the routes off: the tab opens on its switch, no error")
+    check(YR.WindowTab() == "qol", "an old Routes page's name (This run, taken out 2026-11-18): QoL instead, no error")
     g.Headstart_OnAddonCompartmentClick()
     check(g.ASKS == 1, "every later ask goes straight to the window: its addon is loaded once")
     return bad

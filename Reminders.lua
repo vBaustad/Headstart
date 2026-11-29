@@ -6,9 +6,9 @@
 --   * Talents: at a ding (and once at login) - points you haven't spent.
 --   * Durability: when your most worn piece drops under the warning line, once until you repair;
 --     and when you come into a town or an inn while it's under the town line, "repair here".
---   * Screenshot at every ding.
 -- Account options (YippRouteDB, Settings, QoL), all on unless turned off: remindTrainer,
--- remindTalents, durability, levelShot; durWarn (percent, default 25), durTown (default 50).
+-- remindTalents, durability; durWarn (percent, default 25), durTown (default 50). (A screenshot at every ding was here too,
+-- until 2026-11-18: the owner had it taken out.)
 local ADDON, YR = ...
 
 local DUR_WARN, DUR_TOWN = 25, 50
@@ -19,7 +19,6 @@ local function RaceBit()
     local _, _, id = UnitRace("player")
     return id and bit.lshift(1, id - 1) or 0
 end
-YR.RaceBit = RaceBit        -- the Trainer page lists what your race is taught
 
 local function Coins(c) return YR.Money(c) end
 
@@ -93,28 +92,27 @@ function YR.TrainerLine(level)
     return ("new at your class trainer: %s (%s)."):format(table.concat(names, ", "), price)
 end
 
+-- One line of the trainer's list: name, rank, "available" / "unavailable" / "used". The game's
+-- function returns (name, rank, category) on this client, (name, category, icon, ..., rank) on others. (It was the auto
+-- trainer's, Trainer.lua, until that was taken out on 2026-11-18.)
+local function Service(i)
+    local name, a, b, _, r = GetTrainerServiceInfo(i)
+    if type(b) == "number" then return name, r, a end
+    return name, a, b
+end
+
 --- At a class trainer: remember the price of everything on the list, available or not.
 local function ReadTrainer()
-    if not (GetNumTrainerServices and YR.TrainerService) then return end
+    if not GetNumTrainerServices then return end
     if IsTradeskillTrainer and IsTradeskillTrainer() then return end
     local costs = Costs()
     for i = 1, GetNumTrainerServices() or 0 do
-        local name, rank = YR.TrainerService(i)
+        local name, rank = Service(i)
         local cost = GetTrainerServiceCost(i)
         if name and cost then
             costs[Key(name, tonumber(type(rank) == "string" and rank:match("(%d+)") or "") or 0)] = cost
         end
     end
-end
-
---- The next level at which your class trainer has something new for you (nil: nothing more to 60).
-function YR.TrainerNextLevel(level)
-    level = level or UnitLevel("player")
-    local race, best = RaceBit(), nil
-    for _, e in ipairs((YR.TrainerSpells or {})[Class()] or {}) do
-        if e[2] > level and (e[5] == 0 or bit.band(e[5], race) ~= 0) and e[6] ~= 1 and (not best or e[2] < best) then best = e[2] end
-    end
-    return best
 end
 
 -- ---------------------------------------------------------------------------
@@ -521,14 +519,13 @@ local function CheckDurability(cameToTown)
 end
 
 -- ---------------------------------------------------------------------------
--- Each reminder listens only while it is on: the ding for the screenshot and the two lines, your
+-- Each reminder listens only while it is on: the ding for the two lines, your
 -- gear's wear and coming into a town for the durability lines, the trainer's window for the prices.
 local function Leveling()
-    return YR.Option("levelShot") or YR.Option("remindTrainer") or YR.Option("remindTalents")
+    return YR.Option("remindTrainer") or YR.Option("remindTalents")
 end
 
 local dinged, dingedFrom          -- the level reached, and the first of the levels gained since the last Ding
-local function Shot() Screenshot() end
 local function Ding()
     if not dingedFrom then return end           -- (two dings close together: the first Ding told both)
     local from = dingedFrom
@@ -536,11 +533,9 @@ local function Ding()
     Remind(from, dinged)
 end
 local function OnLevel(_, _, level)
-    -- The new spells and talent point are in place a moment after the event, and the ding
-    -- animation is worth waiting for in the screenshot.
+    -- The new spells and talent point are in place a moment after the event.
     dinged = level
     dingedFrom = dingedFrom or level
-    if YR.Option("levelShot") then C_Timer.After(1.5, Shot) end
     C_Timer.After(2, Ding)
 end
 

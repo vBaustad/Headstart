@@ -370,16 +370,11 @@ function YS.ApplyRXP(saved)
     end
     for name, size in pairs(saved.sizes or {}) do profile.frameSizes[name] = Deep(size) end
     if settings.LoadFramePositions then pcall(settings.LoadFramePositions, settings) end
-    -- another theme than this character had: drawn now (one of Headstart's two goes through its skin)
+    -- another theme than this character had: drawn now
     if profile.activeTheme ~= theme then
-        local mode = YR.RXPSkinMode and YR.RXPSkinMode() or "off"
-        if mode ~= "off" and YR.SetRXPSkin then
-            pcall(YR.SetRXPSkin, mode)
-        else
-            local rxp = _G.RXP
-            if type(rxp.LoadActiveTheme) == "function" then pcall(rxp.LoadActiveTheme, rxp) end
-            if type(rxp.ReloadGuide) == "function" then pcall(rxp.ReloadGuide, rxp, true) end
-        end
+        local rxp = _G.RXP
+        if type(rxp.LoadActiveTheme) == "function" then pcall(rxp.LoadActiveTheme, rxp) end
+        if type(rxp.ReloadGuide) == "function" then pcall(rxp.ReloadGuide, rxp, true) end
     end
     return looks > 0 and ("%d placed, look copied"):format(n) or ("%d placed"):format(n)
 end
@@ -899,7 +894,6 @@ function YS.UISteps(ui, o, login)
             end
         end
         if u.c <= #names then return false end
-        if YS.ClassUINoted then YS.ClassUINoted() end        -- put on, not changed by the player
         return true
     end
     -- Graphics and sound. What each is now is read before anything is set: a quality preset sets what
@@ -1015,7 +1009,7 @@ function YS.UISteps(ui, o, login)
             if YR.TaintNoted then YR.TaintNoted("Character setup changed the bars or Edit Mode the old way (a reload clears it)") end
             StaticPopup_Show("YIPPSETUP_RELOAD")
         elseif (u.clean and u.layoutChanged) or u.cleanBars then
-            -- the bars are checked even when nothing changed now: set at login (EarlyBars), they may not show yet
+            -- the bars are checked even when nothing changed now: they may not show yet
             CheckLater(u.clean and u.layoutChanged and ui.layout or nil, u.cleanBars and ui.bars or nil)
         end
         return true
@@ -1095,13 +1089,3 @@ function YS.PutBackUI(ui)
     return true
 end
 
--- SetActionBarToggles only saves which bars show; Blizzard shows them when its own setting changes (a
--- reload away, since calling that from an addon taints the bars) or once at login, at SETTINGS_LOADED.
--- So on a new character's first login the main's bars are set while Headstart loads, before that:
--- Blizzard then shows them itself, and Set up layout finds them right, with nothing to reload for.
-function YS.EarlyBars()
-    local ui, o = YS:SharedUI(), YS:Options()
-    if not (ui and ui.bars and o.barVisibility) then return end
-    if FirstLoaded(UI_SUITES) or FirstLoaded(BAR_ADDONS) then return end
-    return ApplyBarsClean(ui.bars)
-end

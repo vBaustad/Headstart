@@ -40,6 +40,27 @@ local function DB()
 end
 YR.AltsDB = DB
 
+-- The server you play on, from your GUID ("Player-6938-0068F11E": 6938), not the realm's name: the beta's and the
+-- live game's are both "PvP", and a saved file copied over from the beta brought every beta character along (the
+-- owner, 2026-11-05: "I only have 4 characters", over a list of 34). nil while the game won't say.
+local here
+local function Server()
+    if here then return here end
+    local ok, guid = pcall(UnitGUID, "player")
+    if not ok or (issecretvalue and issecretvalue(guid)) or type(guid) ~= "string" then return nil end
+    here = tonumber(guid:match("^Player%-(%d+)%-"))
+    return here
+end
+-- A character of the server you're on. One noted before the server was (Headstart 0.11.2 and older): only if it
+-- was played since the game opened - the beta's and the stress test's were all before. Server unknown: all.
+local OPENED = 1793750400       -- 2026-11-04 00:00 UTC
+local function Ours(c)
+    local now = Server()
+    if not now then return true end
+    if c.server then return c.server == now end
+    return (c.seen or 0) >= OPENED
+end
+
 local function Me()
     local db, key = DB(), YR.CharKey()
     local c = db[key]
@@ -99,6 +120,7 @@ function YR.AltsNote()
     c.name, c.realm, c.class = name, realm or GetRealmName(), class
     c.level, c.faction = UnitLevel("player"), UnitFactionGroup("player")
     c.money, c.seen = GetMoney(), time()
+    c.server = Server() or c.server
     local now = {}
     if Read(CARRIED, now) then c.bags = now end         -- no bag at all to look in: what was noted stays
     c.cur = nil
@@ -124,6 +146,7 @@ function YR.AltsNoteBank()
         local db = DB()
         db[ACCOUNT] = db[ACCOUNT] or { name = "Account bank", bags = {} }
         db[ACCOUNT].bank, db[ACCOUNT].seen = shared, time()
+        db[ACCOUNT].server = Server() or db[ACCOUNT].server
     end
 end
 
@@ -141,7 +164,7 @@ end
 function YR.AltsList()
     local out, me = {}, YR.CharKey()
     for key, c in pairs(DB()) do
-        if key ~= ACCOUNT then
+        if key ~= ACCOUNT and (key == me or Ours(c)) then
             out[#out + 1] = { key = key, name = c.name or key, realm = c.realm, class = c.class, level = c.level or 0,
                 money = (key == me and GetMoney()) or c.money or 0, seen = c.seen or 0, me = key == me }
         end
@@ -168,7 +191,7 @@ function YR.AltsHave(item)
         index = {}
         local me = YR.CharKey()
         for key, c in pairs(DB()) do
-            if key ~= me then
+            if key ~= me and Ours(c) then
                 for where, list in pairs({ bags = c.bags, bank = c.bank }) do
                     for id, count in pairs(list or {}) do
                         local who = index[id]
@@ -354,7 +377,7 @@ end
 function YR.AltsItems(key, words)
     local sums = {}
     for k, c in pairs(DB()) do
-        if key == "*all" or key == k then
+        if (key == "*all" and Ours(c)) or key == k then
             for where, list in pairs({ bags = c.bags, bank = c.bank }) do
                 for id, count in pairs(list or {}) do
                     local e = sums[id]
@@ -512,7 +535,7 @@ function Draw()
     for _, c in ipairs(list) do
         Char(c.key, Named(c.key), ("level %d  ·  %s"):format(c.level, c.me and "you" or Ago(c.seen)), YR.AltsCoins(c.money))
     end
-    if DB()[ACCOUNT] then Char(ACCOUNT, "Account bank", Ago(DB()[ACCOUNT].seen), "") end
+    if DB()[ACCOUNT] and Ours(DB()[ACCOUNT]) then Char(ACCOUNT, "Account bank", Ago(DB()[ACCOUNT].seen), "") end
     for i = n + 1, #chars do chars[i]:Hide() end
     win.left.content:SetHeight(math.max(10, n * 40))
     if win.left.UpdateBar then win.left:UpdateBar() end
@@ -576,7 +599,7 @@ function Draw()
     else
         local any = false
         for k, c in pairs(DB()) do
-            if (picked == "*all" or picked == k) and c.cur then
+            if ((picked == "*all" and Ours(c)) or picked == k) and c.cur then
                 for _, cur in ipairs(c.cur) do
                     any = true
                     Line(cur.icon, cur.name or ("currency " .. tostring(cur.id)), (picked == "*all" and (Named(k) .. "   ") or "") .. tostring(cur.qty))

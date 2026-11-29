@@ -180,6 +180,15 @@ def run():
     check(j.gold.loot == 50 and j.gold.quest == 120 and j.gold.vendor == 30 and j.spent.vendor == 20 and j.spent.repair == 15
           and j.spent.train == 100 and j.gold.peak == 1200 and j.quests == 1 and j.xpQuest == 300,
           "money named by what was open: looted, a quest's, sold, bought, repaired, trained; the most ever carried")
+    # a flight's fare goes as the flight starts, after the flight map shut on the click (the owner's journey, 2026-11-14:
+    # not one fare in 42 flights was counted a flight)
+    ev(None, "TAXIMAP_OPENED")
+    ev(None, "TAXIMAP_CLOSED")
+    lua.execute("MONEY = MONEY - 40")
+    second()
+    lua.execute("NOW = NOW + 10 MONEY = MONEY - 5")
+    second()
+    check(j.spent.flight == 40 and j.spent.other == 5, f"a fare taken just after the flight map shut is a flight; later, other ({j.spent.flight}, {j.spent.other})")
     ev(None, "CHAT_MSG_LOOT", "You receive loot: [Linen Cloth]x3.")
     ev(None, "CHAT_MSG_LOOT", "You receive loot: [Blade of Something].")
     ev(None, "CHAT_MSG_LOOT", "You receive loot: [Linen Cloth].")
@@ -380,6 +389,26 @@ def run():
           "past 40 and not riding: the road page says so")
     check(page("GOLD EARNED", None, "live") and "still walking" in word("quip"), "and the gold page says how far the purse is from a mount")
     j.ride = ride
+    # the auction house, the mail and trades: what they took is set against what they brought (the owner, 2026-11-14:
+    # "3,800 gold" at 50, never carrying more than 102)
+    kept_g, kept_s = j.gold, j.spent
+    j.gold = lua.eval("{ loot = 50, quest = 120, vendor = 30, mail = 10000000, other = 0, peak = 1200 }")
+    j.spent = lua.eval("{ vendor = 20, repair = 15, train = 100, other = 9990000 }")
+    found = page("GOLD EARNED", None, "live")
+    for _ in range(40):
+        tick(win, 0.1)              # (the big number counts up)
+    rows = {row(i): row(i, "amount") for i in range(1, 7)}
+    check(found and "1g" in word("big") and "1,000g" not in word("big") and "999" not in word("big")
+          and "Auction house, mail and trades" in rows and "Lost on auctions, mail and trades" not in rows,
+          f"gold earned: what the auction house and mail left over, not all that passed through ({word('big')}, {list(rows)})")
+    j.spent.other = 10020000
+    found = page("GOLD EARNED", None, "live")
+    for _ in range(40):
+        tick(win, 0.1)              # (the big number counts up)
+    rows = {row(i): row(i, "amount") for i in range(1, 7)}
+    check(found and "Lost on auctions, mail and trades" in rows and "Auction house, mail and trades" not in rows
+          and "1g" not in word("big"), f"and where they took more than they brought, it is spent ({word('big')}, {list(rows)})")
+    j.gold, j.spent = kept_g, kept_s
     lua.execute("LEVEL = 8")
 
     # the sample: a chapter at every milestone up to the level picked, never a level between

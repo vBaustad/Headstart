@@ -14,8 +14,9 @@
 --             left where it is, and the interface (Edit Mode, chat, settings) isn't touched.
 --   The bar planner plans the layout you are on; Copy this layout copies into it.
 --   Your two specs: the layout you were on in a spec is remembered for it. Change spec, and Headstart
---   asks whether to switch to that spec's layout ("specAsk": "ask", the default; "auto": switches
---   without asking; "off"). It never asks while you have one layout, or before a spec has had one.
+--   asks whether to switch to that spec's layout ("specAsk": "ask", the default; "off"). It never asks while you
+--   have one layout, or before a spec has had one. ("auto", switching without asking, went 2026-11-18: a profile goes
+--   on only after you say so - the owner. An account that had it is asked.)
 --   Not in a fight: bars can't be changed there.
 --   Saved: YippSetupDB.classes[CLASS].profile is the class's first layout (profileName, "Main"),
 --   .layouts[name] the others; YippSetupCharDB.layoutName the one this character is on,
@@ -253,7 +254,7 @@ end
 -- ---------------------------------------------------------------------------
 function YS.SpecAsk()
     local v = YippSetupDB and YippSetupDB.specAsk
-    return (v == "auto" or v == "off") and v or "ask"
+    return v == "off" and v or "ask"
 end
 
 StaticPopupDialogs["YIPPSETUP_SPEC"] = {
@@ -289,11 +290,6 @@ function YS.OnSpecChanged(curr, prev)
     if not want or want == cur or not Exists(want) then return end
     local mode = YS.SpecAsk()
     if mode == "off" then return end
-    if mode == "auto" then
-        local ok, why = YS.LayoutSwitch(want)
-        if not ok and why then YS.Print(why) end
-        return
-    end
     -- the name goes in as an argument: a field written on Blizzard's popup would be ours (tainted)
     StaticPopup_Show("YIPPSETUP_SPEC", want, cur, want)
 end

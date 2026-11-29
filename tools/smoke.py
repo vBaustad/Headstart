@@ -1,9 +1,10 @@
-"""Smoke test: /yroute scan and the run log against a fake WoW API, in Lua 5.1 (lupa).
+"""Smoke test: Headstart and its window against a fake WoW API, in Lua 5.1 (lupa), then every suite with a fake game
+of its own (each "import smoke_..." below) and the scripts apart.
 
     python tools/smoke.py      (exit code 1 on any failure)
 
-Without the routes addon beside Headstart (Headstart_Routes, private) the tests in this file are skipped and the
-suites with a fake game of their own run alone; SMOKE_NO_ROUTES=1 runs it that way with the routes there.
+(Its routes' tests - the scan, the run log, death skips, the splits, the route pages, group play - went with the routes
+on 2026-11-18: the owner, "fjern routes".)
 """
 import re
 import os
@@ -201,13 +202,10 @@ YR = lua.table()
 HARNESS = lua.eval("""(function() local f = setmetatable({ ev = {} }, getmetatable(UIParent))
     return { field = f.mine == nil, method = type(f.SetAlpha) == "function", shown = f:IsShown(),
              tip = GameTooltip.owner == nil and type(GameTooltip.AddLine) == "function" } end)()""")
-# The routes are not part of Headstart: they are the routes addon beside it (Headstart_Routes, private),
-# which loads first and queues its guides for Guides.lua. The route tests below need it.
-ROUTES = os.path.join(os.path.dirname(ROOT), "Headstart_Routes")
 
 
 def _apart():
-    """What runs whether the routes are there or not: the fake game's own rule, no frame named as a saved variable is,
+    """What runs apart from the tests here: the fake game's own rule, no frame named as a saved variable is,
     and the tests that are scripts of their own (Character setup's, the live move's). Returns how many failed."""
     import glob as _glob
     import subprocess as _sp
@@ -242,22 +240,6 @@ def _apart():
     return n_bad
 
 
-if not os.path.isdir(ROUTES) or os.environ.get("SMOKE_NO_ROUTES"):
-    # Without it (a copy of the public repo) the tests in this file can't run - but every suite with a fake game of its
-    # own (each "import smoke_..." below) and the scripts apart still do. (The test audit, 2026-10-21: everything was
-    # skipped, and the run said it passed.) SMOKE_NO_ROUTES=1 takes this way with the routes there, to try it.
-    print("SKIPPED: the tests in smoke.py itself need the routes addon in " + ROUTES + "; the suites of their own run")
-    _bad = 0
-    for _name in re.findall(r"^import (smoke_\w+)$", open(os.path.abspath(__file__), encoding="utf-8").read(), flags=re.M):
-        _bad += __import__(_name).run()
-    _bad += _apart()
-    sys.exit(1 if _bad else 0)
-sys.path.insert(0, os.path.join(ROUTES, "tools"))      # check_deathskips, check_levels
-RNS = lua.table()
-for l in open(os.path.join(ROUTES, "Headstart_Routes.toc"), encoding="utf-8"):
-    f = l.strip().replace(chr(92), "/")
-    if f.endswith(".lua") and not f.startswith("#"):
-        lua.eval("function(c, n) return assert(loadstring(c, n)) end")(open(os.path.join(ROUTES, f), encoding="utf-8").read(), f)("Headstart_Routes", RNS)
 # every file the .toc loads, in its order
 # (not the libraries in Libs/: LibStub, LibDataBroker and LibDBIcon are other people's, and need the game)
 TOC = [l.strip().replace(chr(92), "/") for l in open(os.path.join(ROOT, "Headstart.toc"), encoding="utf-8")
@@ -270,181 +252,16 @@ for sub in ("Headstart_Setup", "Headstart_Options"):
 for f in TOC:
     chunk = lua.eval("function(c, n) return assert(loadstring(c, n)) end")(open(os.path.join(ROOT, f), encoding="utf-8").read(), f)
     chunk("Headstart", YR)
-YR.QUEST_IDS = lua.eval("{ route = { 179 }, new = { 96628, 5 }, rest = { 99999 } }")
 g = lua.globals()
-g.YippRouteDB = lua.table(routes=True)   # the routes switch on, as for anyone who turned it on
+g.YippRouteDB = lua.table()
 g.Fire("ADDON_LOADED", "Headstart")
-g.Fire("PLAYER_LOGIN")           # the login: every part that is wanted comes on (the log, the splits, the group...)
+g.Fire("PLAYER_LOGIN")           # the login: every part that is wanted comes on
 
 bad = 0
 def check(ok, what):
     global bad
     bad += not ok
     print(("ok  " if ok else "FAIL"), what)
-
-# --- scan ---
-g.SlashCmdList.HEADSTART("scan")
-for _ in range(80):              # 8 seconds of ticks, answering whatever was asked
-    g.RunTickers(); g.Answer(); g.NOW += 0.1
-s = g.HeadstartScanDB.scan         # the window addon's own saved file, not the account's
-check(g.YippRouteDB.scan is None, "what the scan found is not in the account's file (read at every login)")
-check(s.quests[179] and s.quests[179].t == "Dwarven Outfitters" and s.quests[179].xp == 80 and s.quests[179].m == 35, "179: name, XP and money")
-check(s.quests[179] and s.quests[179].obj[1][3] == 8, "179: objective count")
-check(s.quests[96628] and s.quests[96628].xp == 450 and s.quests[96628].ql == 5, "96628 (new in Forever): XP and level")
-check(s.failed[5] is True, "5: the server says no such quest")
-check(s.noAnswer[99999] is True, "99999: no answer, timed out")
-check(s.finished is not None, "scan finished")
-
-# --- run log ---
-run = g.YippRouteDB.runs["Tester-Realm"]
-# at login a quest finished in an earlier session is already complete: not a completion "now"
-g.LOG = lua.eval("{ { 783, true } }")
-g.Fire("QUEST_LOG_UPDATE")
-g.Fire("QUEST_ACCEPTED", 179)
-g.LOG = lua.eval("{ { 179, false } }")
-g.CLOCK += 300; g.XP = 380
-g.LOG = lua.eval("{ { 179, true } }")
-g.Fire("QUEST_LOG_UPDATE"); g.Fire("QUEST_LOG_UPDATE")     # completion must be logged once
-YR.LogSample()                   # the log is read on the next sample (two seconds at most), not per event
-g.CLOCK += 40
-g.Fire("QUEST_TURNED_IN", 179, 80, 35)
-g.RunTickers()                   # a position sample
-kinds = [run.ev[i][2] for i in range(1, len(run.ev) + 1)]
-check(kinds == ["accept", "complete", "turnin"], f"events in order, completion once: {kinds}")
-acc, com, tin = run.ev[1], run.ev[2], run.ev[3]
-check(acc.npc == "Sten Stoutarm" and acc.title == "Dwarven Outfitters", "accept: quest giver and title")
-check(acc[6] == 1426 and acc[7] == 29.93 and acc[8] == 71.2, f"accept: position {acc[6]} {acc[7]} {acc[8]}")
-check(com[1] - acc[1] == 300 and tin[1] - com[1] == 40, "times: 5 min objective, 40 s to turn in")
-check(tin.xp == 80 and tin.money == 35, "turn-in: XP and money received")
-check(len(run.track) >= 1, "position samples recorded")
-check(run.track[1][7] == 0, f"position sample carries flags (not in combat): {run.track[1][7]}")
-
-# standing still: the samples in between are left out, one kept every 30 s; moving off writes the last
-# still one first, so the move starts 2 s after it
-n0, clock0 = len(run.track), g.CLOCK
-for _ in range(20):                      # 40 s on one spot, a sample every 2 s
-    g.CLOCK += 2
-    g.RunTickers()
-still = [run.track[i][1] for i in range(n0 + 1, len(run.track) + 1)]
-check(len(still) <= 2 and all(b - a <= 30 for a, b in zip([run.track[n0][1]] + still, still)),
-      f"40 s standing still: {len(still)} samples written, none more than 30 s apart ({still})")
-g.CLOCK += 2
-lua.execute("C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.31, 0.712 end } end")
-g.RunTickers()
-last2 = [run.track[i] for i in (len(run.track) - 1, len(run.track))]
-check(last2[1][1] - last2[0][1] == 2 and last2[1][3] != last2[0][3],
-      f"moving off: the last still sample, then the move 2 s later ({last2[0][1]}, {last2[1][1]})")
-g.CLOCK += 2
-g.RunTickers()
-check(run.track[len(run.track)][1] - run.track[len(run.track) - 1][1] == 2, "moving: every sample kept")
-lua.execute("C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.2993, 0.712 end } end")
-g.CLOCK = clock0                         # the tests below go on from the turn-in's second
-# a log from before: thinned once by the same rule, every move and every gap over 30 s kept
-old = lua.eval("""{ {0,1,5,5,1,0,0}, {2,1,5,5,1,0,0}, {4,1,5,5,1,0,0}, {6,1,5,5,1,0,0}, {8,1,6,5,1,0,0},
-    {10,1,7,5,1,0,0}, {12,1,7,5,1,0,0}, {500,1,7,5,1,0,0}, {502,1,7,5,1,0,0} }""")
-dropped = YR.SlimTrack(old)
-times = [old[i][1] for i in range(1, len(old) + 1)]
-check(times == [0, 6, 8, 10, 12, 500, 502], f"an old log thinned: {dropped} left out, kept {times}")
-
-# XP from the turn-in above is not a kill; XP after it, in a fight, is. RestedXP's step is logged when it changes.
-g.XP = 460; g.Fire("PLAYER_XP_UPDATE")          # the turn-in's 80 XP, same second as QUEST_TURNED_IN
-g.CLOCK += 10; g.COMBAT = True; g.Fire("PLAYER_REGEN_DISABLED")
-g.XP = 470; g.Fire("PLAYER_XP_UPDATE")          # a kill, 10 XP
-g.COMBAT = False; g.Fire("PLAYER_REGEN_ENABLED")
-lua.execute('''RXP = { currentGuide = { name = "1-5 Coldridge Valley (Launch)" } }; RXPCData = { currentStep = 7 }''')
-g.RunTickers(); g.RunTickers()
-lua.execute("RXPCData.currentStep = 8")
-g.RunTickers()
-kinds = [run.ev[i][2] for i in range(4, len(run.ev) + 1)]
-check(kinds == ["fight", "kill", "peace", "step", "step"], f"fight, one kill, peace, two steps: {kinds}")
-kill = [run.ev[i] for i in range(1, len(run.ev) + 1) if run.ev[i][2] == "kill"][0]
-check(kill.xp == 10, f"kill XP 10: {kill.xp}")
-steps = [run.ev[i].step for i in range(1, len(run.ev) + 1) if run.ev[i][2] == "step"]
-check(list(steps) == [7, 8], f"steps 7 then 8: {list(steps)}")
-check(kill.mob is None and kill.mlvl is None, "a kill with no dead target: no mob written")
-# a kill of your target: its name, level and kind go with it
-lua.execute("""
-KEPT = { UnitExists, UnitLevel, UnitIsDead, UnitClassification }
-function UnitExists(u) return u == "target" end
-function UnitLevel(u) return u == "target" and 35 or 1 end
-function UnitIsDead() return true end
-function UnitClassification() return "elite" end
-""")
-g.CLOCK += 10; g.XP = 480; g.Fire("PLAYER_XP_UPDATE")
-kill = [run.ev[i] for i in range(1, len(run.ev) + 1) if run.ev[i][2] == "kill"][-1]
-check(kill.mob == "Sten Stoutarm" and kill.mlvl == 35 and kill.elite == "elite",
-      f"a kill of your target: {kill.mob}, level {kill.mlvl}, {kill.elite}")
-lua.execute('function UnitClassification() return "normal" end')
-g.CLOCK += 10; g.XP = 490; g.Fire("PLAYER_XP_UPDATE")
-kill = [run.ev[i] for i in range(1, len(run.ev) + 1) if run.ev[i][2] == "kill"][-1]
-check(kill.mlvl == 35 and kill.elite is None, "a normal mob: no kind written")
-# the target is gone by the time the XP comes: the mob noted when the fight began is taken, once
-lua.execute("""
-function UnitIsDead() return false end
-function UnitCanAttack() return true end
-function UnitClassification() return "rare" end
-""")
-g.CLOCK += 10; g.COMBAT = True; g.Fire("PLAYER_REGEN_DISABLED")
-lua.execute("function UnitExists() return false end")
-g.XP = 500; g.Fire("PLAYER_XP_UPDATE")
-kill = [run.ev[i] for i in range(1, len(run.ev) + 1) if run.ev[i][2] == "kill"][-1]
-check(kill.mob == "Sten Stoutarm" and kill.mlvl == 35 and kill.elite == "rare",
-      f"no dead target at the XP: the mob the fight began on ({kill.mob}, {kill.mlvl}, {kill.elite})")
-g.XP = 510; g.Fire("PLAYER_XP_UPDATE")
-kill = [run.ev[i] for i in range(1, len(run.ev) + 1) if run.ev[i][2] == "kill"][-1]
-check(kill.mob is None, "a second kill in the same fight: no name guessed")
-g.COMBAT = False; g.Fire("PLAYER_REGEN_ENABLED")
-lua.execute("UnitExists, UnitLevel, UnitIsDead, UnitClassification = KEPT[1], KEPT[2], KEPT[3], KEPT[4]")
-
-# Profession skill-ups are logged (name and rank); weapon skill-ups are not.
-lua.execute('''
-SKILLS = { {"Professions", true}, {"Blacksmithing", false, 17, true}, {"Weapon Skills", true}, {"Maces", false, 12, false} }
-function GetNumSkillLines() return #SKILLS end
-function GetSkillLineInfo(i) local s = SKILLS[i] return s[1], s[2], true, s[3], 0, 0, 300, s[4] end
-''')
-n = len(run.ev)
-g.Fire("CHAT_MSG_SKILL", "Your skill in Blacksmithing has increased to 17.")
-g.Fire("CHAT_MSG_SKILL", "Your skill in Maces has increased to 12.")
-check(len(run.ev) == n + 1 and run.ev[n + 1][2] == "skill" and run.ev[n + 1].name == "Blacksmithing" and run.ev[n + 1].rank == 17,
-      "a Blacksmithing skill-up is logged with its rank, a weapon skill-up is not")
-
-# Death skips: dying on a step that says ".deathskip" releases the spirit; any other death is left alone.
-lua.execute('''
-C_Timer.After = function(_, fn) fn() end
-REPOPS, DEAD = 0, true
-function RepopMe() REPOPS = REPOPS + 1 end
-function UnitIsDead() return DEAD end
-SKIP = { tag = "deathskip" }
-RXP.currentGuide.steps = { { active = false, elements = { { tag = "goto" } } }, { active = true, elements = { { tag = "goto" }, SKIP } } }
-''')
-g.Fire("PLAYER_DEAD")
-check(g.REPOPS == 1, "a death on a death-skip step releases the spirit")
-lua.execute("SKIP.completed = true")
-g.Fire("PLAYER_DEAD")
-lua.execute("SKIP.completed = nil; YippRouteDB.deathSkipRelease = false")
-g.Fire("PLAYER_DEAD")
-check(g.REPOPS == 1, "... not once that step is done, nor with the option off")
-# ... and at the Spirit Healer, Headstart accepts the resurrection of a death skip even when RestedXP's
-# step has already gone (it ends itself on entering Kharanos, where the healer is); never another death's
-lua.execute('''
-YippRouteDB.deathSkipRelease = true
-GHOST, ACCEPTS = false, 0
-function UnitIsGhost() return GHOST end
-function AcceptXPLoss() ACCEPTS = ACCEPTS + 1 end
-RXP.currentGuide.steps = { { active = true, elements = { { tag = "goto" }, SKIP } } }
-''')
-g.Fire("PLAYER_DEAD")
-lua.execute('GHOST = true; RXP.currentGuide.steps = { { active = true, elements = { { tag = "goto" } } } }')
-g.Fire("CONFIRM_XP_LOSS")
-check(g.ACCEPTS == 1, "a death skip whose step has gone: accepted at the Spirit Healer all the same")
-lua.execute('GHOST = false')
-g.Fire("PLAYER_UNGHOST")
-g.Fire("PLAYER_DEAD")
-lua.execute('GHOST = true')
-g.Fire("CONFIRM_XP_LOSS")
-check(g.ACCEPTS == 1, "any other death: left to you at the healer")
-lua.execute('GHOST = false; function UnitIsGhost() return false end')
-lua.execute("YippRouteDB.deathSkipRelease = nil; DEAD = false; RXP.currentGuide.steps = nil")
 
 # Reward choices (a paladin's default order: two-hander, mail, shield, water, food): the first kind on
 # offer; of two the more valuable; nothing listed -> the most valuable (or you, if set so); Shift or
@@ -511,7 +328,8 @@ check(g.Pick(1, 2, 8) == 3, "... unless you picked for that quest by hand before
 lua.execute("QUEST = 202; QUALITY = { [3] = 2 }; YippRouteDB.rewardClasses.PALADIN.greenStop = false")
 check(g.Pick(3, 2, 1) == 3, "the green stop is a setting")
 lua.execute("YippRouteDB.rewardClasses.PALADIN.greenStop = true; QUALITY = {}")
-# RestedXP's automation: Shift keeps it out of the window you open; a green keeps its built-in picks out
+# RestedXP's automation: a green keeps its built-in reward pick out (Shift kept its quest automation out of a window for
+# the routes until 2026-11-18)
 lua.execute('''
 LATER = {}
 local after = C_Timer.After
@@ -523,10 +341,6 @@ RXP.settings = { profile = { enableQuestAutomation = true, enableQuestRewardAuto
 YR_HOOK = true
 ''')
 YR.HookQuestWindows(YR)
-lua.execute("SHIFT = true; for _, fn in ipairs(QuestFrameDetailPanel.hooks) do fn() end")
-check(g.RXP.settings.profile.enableQuestAutomation is False, "Shift: RestedXP's quest automation is off for that window")
-lua.execute("for _, fn in ipairs(LATER) do fn() end LATER = {}")
-check(g.RXP.settings.profile.enableQuestAutomation is True, "... and back on right after")
 lua.execute("SHIFT = false; CHOICES = { 3, 2 }; QUALITY = { [3] = 2 }; for _, fn in ipairs(QuestFrameRewardPanel.hooks) do fn() end")
 check(g.RXP.settings.profile.enableQuestRewardAutomation is False and g.RXP.settings.profile.enableQuestAutomation is True,
       "a green: RestedXP's built-in reward pick waits, the rest of its automation doesn't")
@@ -552,6 +366,9 @@ war.maxLevel = 3
 check(g.OLD_REWARDS.maxLevel == 7 and YR.RewardSettings(YR, "PALADIN").maxLevel == 7, "the old settings and the paladin's stay as they were")
 lua.execute("YippRouteDB.rewardClasses = SAVED_REWARDS; YippRouteDB.rewards = nil")
 
+# (The splits box starts off on a new install since the routes went, 2026-11-18: switched on here, as a player does.)
+g.YippRouteDB.showSplits = True
+YR.ApplyParts()
 # Level splits: the time is the server's /played. A reaches level 2 after 100 s of play; B, a new
 # character, after 50 s - 50 s ahead; C, already level 12, is timed from what the server says.
 lua.execute("LVL = 1; function UnitLevel() return LVL end")
@@ -600,59 +417,6 @@ g.Fire("TIME_PLAYED_MSG", 36100, 700)
 check(c.elapsed == 36100, "the server's /played wins over our own count (nothing lost to a crash)")
 YR.ShowSplits(YR, False)
 check(g.HeadstartSplitsFrame.hidden is True and g.YippRouteDB.showSplits is False, "splits can be turned off")
-# Runs from before the splits: rebuilt from the run log, logged-out gaps left out, another character cut off
-lua.execute('''YippRouteDB.splits.imported = nil
-YippRouteDB.runs["Old-Realm"] = { track = { {0,1,0,0,1,0}, {30,1,0,0,2,0}, {5000,1,0,0,2,0}, {5030,1,0,0,3,0},
-    {5032,1,0,0,20,0} } }''')
-YR.StartSplits(YR)
-old = [splits.runs[k] for k in splits.runs.keys() if str(k).startswith("log:Old-Realm")]
-ok = len(old) == 1 and old[0].levels[2] == 30 and old[0].levels[3] == 60 and old[0].levels[20] is None
-check(ok, "old run imported: level 2 at 0:30, 3 at 1:00 (an hour logged out skipped), the level-20 main not part of it")
-# Cleaning up the logs: a list by last played, one deleted (this character's starts again), old ones at login
-lua.execute('''YippRouteDB.runs["Gone-Realm"] = { started = 10, ev = { { 20 } }, track = { { 30, 1, 0, 0, 5, 0, 0 } } }''')
-summary = YR.LogSummary()
-keys = [summary[i].key for i in range(1, len(summary) + 1)]
-lasts = [summary[i].last for i in range(1, len(summary) + 1)]
-check(set(keys) == {"Tester-Realm", "Gone-Realm", "Old-Realm"} and lasts == sorted(lasts, reverse=True)
-      and keys[-1] == "Gone-Realm", f"every character's log, the one played last first: {keys}")
-check(YR.DeleteLog("Gone-Realm") and g.YippRouteDB.runs["Gone-Realm"] is None, "a character's log deleted")
-mine = g.YippRouteDB.runs["Tester-Realm"]
-check(YR.DeleteLog("Tester-Realm") and g.YippRouteDB.runs["Tester-Realm"] is not None
-      and len(g.YippRouteDB.runs["Tester-Realm"].track) == 0, "this character's: deleted, and a new log from now")
-g.RunTickers()
-check(len(g.YippRouteDB.runs["Tester-Realm"].track) == 1, "and recording goes on into the new one")
-new = g.YippRouteDB.runs["Tester-Realm"]
-new.ev, new.track = mine.ev, mine.track            # the tests below read this character's log
-lua.execute('''YippRouteDB.runs["Gone-Realm"] = { started = 10, ev = {}, track = {} }''')
-check(YR.PruneLogs(0) == 0 and g.YippRouteDB.runs["Gone-Realm"] is not None, "0 days: nothing deleted")
-g.CLOCK += 40 * 86400                    # forty days on
-n = YR.PruneLogs(30)
-g.CLOCK -= 40 * 86400
-check(g.YippRouteDB.runs["Gone-Realm"] is None and g.YippRouteDB.runs["Tester-Realm"] is not None,
-      f"30 days: the old logs go ({n}), never this character's")
-# old logs that are still used are kept: a fastest run's (a route of your own saved from one kept it too, until
-# Save as route was taken out, 2026-10-29: such a log now goes like any other)
-lua.execute('''KEEP_SPLITS, KEEP_MINE, KEEP_DAYS = YippRouteDB.splits, YippRouteDB.myRoutes, YippRouteDB.logKeepDays
-    YippRouteDB.runs["Fast-Realm"] = { started = 10, ev = {}, track = {} }
-    YippRouteDB.runs["Slow-Realm"] = { started = 10, ev = {}, track = {} }
-    YippRouteDB.runs["Source-Realm"] = { started = 10, ev = {}, track = {} }
-    YippRouteDB.splits = { runs = {
-        a = { name = "Fast-Realm", class = "MAGE", race = "Gnome", levels = { [2] = 100, [3] = 300 } },
-        b = { name = "Slow-Realm", class = "MAGE", race = "Gnome", levels = { [2] = 200, [3] = 500 } },
-        c = { name = "Source-Realm", class = "MAGE", race = "Human", levels = { [2] = 900 } } } }
-    YippRouteDB.myRoutes = { human = { parts = {}, from = "Source-Realm" } }''')
-check(YR.LogKeepDays() == 30, "never set: logs go after 30 days unplayed")
-g.CLOCK += 40 * 86400
-n = YR.PruneLogs(YR.LogKeepDays())
-check(n == 2 and g.YippRouteDB.runs["Slow-Realm"] is None and g.YippRouteDB.runs["Source-Realm"] is None,
-      f"the old logs nothing uses go ({n}), a route once saved from one with them (Save as route is gone)")
-check(g.YippRouteDB.runs["Fast-Realm"] is not None, "the fastest run's log is kept, however old")
-g.YippRouteDB.logKeepDays = 0
-check(YR.LogKeepDays() == 0 and YR.PruneLogs(YR.LogKeepDays()) == 0, "0 days set: never deleted")
-g.CLOCK -= 40 * 86400
-lua.execute('''YippRouteDB.splits, YippRouteDB.myRoutes, YippRouteDB.logKeepDays = KEEP_SPLITS, KEEP_MINE, KEEP_DAYS
-    for _, k in ipairs({ "Fast-Realm", "Slow-Realm", "Source-Realm" }) do YippRouteDB.runs[k] = nil end''')
-lua.execute('''YippRouteDB.runs["Old-Realm"] = { track = { {0,1,0,0,1,0} } }''')
 # The run to beat has a time for every level: a faster one first seen part-way (only a level-8 total)
 # would leave every "vs best" cell empty.
 lua.execute('''SAVED_RUNS = YippRouteDB.splits.runs
@@ -707,7 +471,6 @@ check(YR.SplitsFastest().levels[5] == 1600, "one run picked: that run's times, n
 run_list = YR.SplitsRunList()
 labels = [run_list[i][2] for i in range(1, len(run_list) + 1)]
 check(any("Lean" in l and "level 5" in l for l in labels) and len(labels) == 4, f"the runs to pick from: {labels}")
-check(YR.SplitsBestRuns()["Lean-Realm"], "the picked run's log is kept like a fastest run's")
 g.YippRouteDB.splitsPin = "gone"
 check(YR.SplitsFastest() is None, "a picked run that is gone: nothing to compare with, no error")
 g.YippRouteDB.splitsPin = None
@@ -715,107 +478,8 @@ g.YippRouteDB.splitsCompare = None
 check(YR.SplitsStartInLog is not None, "the start route can be read from this character's own log (a run past 6)")
 lua.execute("YippRouteDB.splits.runs = SAVED_RUNS")
 
-# Shipped guides: both handed to RestedXP at login; a guide splits into steps and joins back unchanged;
-# a saved edit replaces the shipped text; reverting brings it back.
-names = [str(g.REGISTERED[i]).split("#name ", 1)[1].splitlines()[0] for i in range(1, len(g.REGISTERED) + 1)]
-solo = [n_ for n_ in names if "(Duo" not in n_ and "(Trio" not in n_]
-check(len(solo) == 51 and len(names) == 51, f"51 routes registered with RestedXP (starting zones, 6-30 and Polestar 12-60), solo only while playing solo: {len(names)}")
-lua.execute("YippSetupCharDB = YippSetupCharDB or {}")
-YR.SetRole(YR, "Duo B")
-names = [str(g.REGISTERED[i]).split("#name ", 1)[1].splitlines()[0] for i in range(1, len(g.REGISTERED) + 1)]
-check("1-6 Northshire (Launch) (Duo B)" in names and "16-19 Darkshore (Duo B)" in names and not any("Trio" in n_ or "Duo A" in n_ for n_ in names),
-      f"picking Duo B registers that role's versions only: {len(names) - 23} of them")
-YR.SetRole(YR, "solo")
-dwarf = YR.RoutesFor(YR, "Dwarf")
-check(dwarf["coldridge"] and dwarf["dunmorogh"] and dwarf["16_19_darkshore"] and not dwarf["6_11_elwynn_forest"] and not dwarf["northshire"],
-      "a Dwarf's routes: Coldridge on through Darkshore, not Human Elwynn or Northshire")
-# The routes switch: off for a new install (no runs, no edited routes), kept on for an account that played them
-lua.execute("SAVED_ROUTES_DB = YippRouteDB; YippRouteDB = { runs = {}, custom = {} }")
-check(not YR.RoutesOn(), "routes switch: off for a new install")
-n_reg = len(g.REGISTERED)
-YR.RegisterGuides(YR)
-check(len(g.REGISTERED) == n_reg and len(list(YR.RoutesFor(YR, "Dwarf").keys())) == 0,
-      "off: nothing handed to RestedXP, and no routes for a race (nothing kept or bought for one)")
-lua.execute("YippRouteDB = { runs = { ['Old-Realm'] = {} } }")
-check(YR.RoutesOn() and g.YippRouteDB.routes == True, "an account with run logs keeps its routes on (decided once, stored)")
-lua.execute("YippRouteDB = { routes = false, runs = { ['Old-Realm'] = {} } }")
-check(not YR.RoutesOn(), "turned off stays off")
-YR.SetRoutesOn(True)
-check(YR.RoutesOn(), "turned on: on for every character of the account")
-lua.execute("YippRouteDB = SAVED_ROUTES_DB")
-lua.execute("SAVED_RXP2 = RXP; RXP = { icons = { goto = 'smudge', explore = 'smudge', home = 'house' } }")
-YR.RxpIcons()
-check("Headstart" in str(g.RXP.icons["goto"]) and "pin:0:0" in str(g.RXP.icons["goto"]) and "pin" in str(g.RXP.icons["explore"]) and g.RXP.icons["home"] == "house",
-      "RestedXP's go-to icon is our map pin (and nothing else is touched)")
-lua.execute("RXP = SAVED_RXP2")
-check(not dwarf["dunmorogh_elwynn"] and not dwarf["6_11_elwynn_dwarf_gnome"],
-      "Coldridge's second way on (Elwynn at 6) is an option: not a Dwarf's route until RestedXP has it loaded")
-lua.execute('SAVED_RXP = RXP; RXP = { currentGuide = { name = "6-11 Elwynn (Dwarf/Gnome)" } }')
-dwarf = YR.RoutesFor(YR, "Dwarf")
-check(dwarf["dunmorogh_elwynn"] and dwarf["6_11_elwynn_dwarf_gnome"] and dwarf["11_13_loch_modan"] and dwarf["dunmorogh"],
-      "on it, its routes count too")
-lua.execute("RXP = SAVED_RXP")
-for key in ("coldridge", "dunmorogh", "northshire", "shadowglen"):
-    text = YR.GuideText(YR, key)
-    header, steps = YR.SplitSteps(text)
-    joined = YR.JoinSteps(header, steps)
-    squash = lambda t: [l.rstrip() for l in t.strip().splitlines() if l.strip()]
-    check(squash(joined) == squash(text) and len(steps) > 20, f"{key}: {len(steps)} steps, split and joined back unchanged")
-header, steps = YR.SplitSteps(YR.GuideText(YR, "coldridge"))
-summaries = [YR.StepSummary(steps[i]) for i in range(1, len(steps) + 1)]
-check(any(s_ == "Accept The Boar Hunter" for s_ in summaries), f"step summary reads like the guide: {summaries[2]!r}")
-first = steps[1]
-table_remove = lua.eval("function(t, i) return table.remove(t, i) end")
-table_remove(steps, 1)
-YR.SaveCustom(YR, "coldridge", header, steps)
-check(YR.IsCustom(YR, "coldridge") and first not in YR.GuideText(YR, "coldridge"), "an edit (first step removed) is what RestedXP gets")
-YR.RevertGuide(YR, "coldridge")
-check(not YR.IsCustom(YR, "coldridge") and first in YR.GuideText(YR, "coldridge"), "revert gives back the shipped guide")
-
-# An update never overwrites an edited route: the player is told, and can take the update with
-# their edits kept, keep theirs, or undo having taken it.
-header, steps = YR.SplitSteps(YR.GuideText(YR, "coldridge"))
-mine_first = steps[1]
-table_remove(steps, 1)
-YR.SaveCustom(YR, "coldridge", header, steps)
-edited = YR.GuideText(YR, "coldridge")
-shipped = [YR.shipped[i] for i in range(1, len(YR.shipped) + 1) if YR.shipped[i].key == "coldridge"][0]
-original = shipped.text
-check(not YR.HasUpdate(YR, "coldridge"), "no update while the shipped route is the one the edit started from")
-shipped.text = original.rstrip("\n") + "\nstep\n    .goto 1426,1,1 >> A new step we shipped\n"
-YR.RegisterGuides(YR)
-check(YR.HasUpdate(YR, "coldridge") and YR.GuideText(YR, "coldridge") == edited,
-      "after an update the edited route is still the one RestedXP gets, and the update is offered")
-check(g.YippRouteDB.custom.coldridge.told is not None, "the player is told about the update once (in chat, at login)")
-clashes = YR.MergeUpdate(YR, "coldridge")
-merged = YR.GuideText(YR, "coldridge")
-check(clashes == 0 and "A new step we shipped" in merged and mine_first not in merged and not YR.HasUpdate(YR, "coldridge"),
-      "taking the update keeps the player's edit (first step removed) and adds the new shipped step")
-YR.UndoMerge(YR, "coldridge")
-check(YR.GuideText(YR, "coldridge") == edited and YR.HasUpdate(YR, "coldridge"), "undoing the update gives back the route as it was")
-YR.KeepMine(YR, "coldridge")
-check(YR.GuideText(YR, "coldridge") == edited and not YR.HasUpdate(YR, "coldridge"), "keep mine: the route stays, the offer goes")
-shipped.text = original
-YR.RevertGuide(YR, "coldridge")
-
-# Purchases and trainer spells are logged; a spell learned away from a trainer (a level-up) is not
-run = g.YippRouteDB.runs["Tester-Realm"]
-lua.execute('''C_Item.GetItemNameByID = function() return "Mining Pick" end
-C_Spell = { GetSpellName = function() return "Mining" end }''')
-g.HOOKS["BuyMerchantItem"](3, 1)
-g.Fire("TRAINER_SHOW"); g.Fire("LEARNED_SPELL_IN_SKILL_LINE", 2575); g.Fire("TRAINER_CLOSED")
-g.Fire("LEARNED_SPELL_IN_SKILL_LINE", 20271)
-tail = [run.ev[i] for i in range(1, len(run.ev) + 1)][-3:]
-check(tail[0][2] == "buy" and tail[0].item == 2901, f"bought item logged: {tail[0][2]} {tail[0].item}")
-check(tail[2][2] == "learn" and tail[2].spell == 2575, "Mining learned at the trainer logged, the level-up spell not")
-
-# This run: what was done, one line each (the delivery quest's instant "complete" is not one)
-acts = YR.RunActions(YR)
-labels = [acts[i].label for i in range(1, len(acts) + 1)]
-check("Took Dwarven Outfitters" in labels and "Bought Mining Pick" in labels and "Learned Mining" in labels,
-      f"this run's actions: {labels}")
-check(all(acts[i].step is None for i in range(1, len(acts) + 1)),
-      "and no route step written for them (Add to route went with the route editor, 2026-10-29)")
+lua.execute('GUID = "Player-A"; XP = 0')   # (the first character again, for what follows)
+lua.execute("LVL = 1; function UnitLevel() return LVL end")   # (a level-1 character again, after the reward tests)
 # the window builds
 lua.execute("""SEEN_ICONS = {}
 local F = getmetatable(CreateFrame())
@@ -826,27 +490,7 @@ F.SetText = function(self, t)
 end""")
 YR.ToggleWindow(YR)
 check(g.HeadstartWindow is not None and g.HeadstartWindow.hidden is False, "the window opens")
-# import: a route with our Coldridge name replaces the player's; any other name is kept as an extra
-own = YR.GuideText(YR, "coldridge").replace("Talin Keeneye", "Talin Keeneye (edited)")
-done = YR.ImportGuide(YR, own)
-check(done == "replaced your 1-5 Coldridge Valley (Launch)" and "(edited)" in YR.GuideText(YR, "coldridge"), f"import replaces: {done}")
-other = "#name 1-6 Somewhere Else\n#group Friends\nstep\n    .accept 1 >>Accept Something\n"
-done = YR.ImportGuide(YR, other)
-check(done == "added 1-6 Somewhere Else" and g.YippRouteDB.extra["1-6 Somewhere Else"] is not None, f"import adds: {done}")
-bad_import = YR.ImportGuide(YR, "hello")
-check(bad_import[0] is None and "no #name" in bad_import[1], "text that isn't a guide is refused, with the reason")
-YR.RevertGuide(YR, "coldridge")
 YR.ToggleWindow(YR, "settings")          # the settings page with the reward picker builds and fills
-YR.ToggleWindow(YR, "instances")         # the instances page builds and fills
-# the tracker's page is its settings, the switch first; the runs are a window of their own
-_inst = [e.label for e in YR.SettingsIndex().values() if e.key == "instances"]
-check("Instance tracker" in _inst and "Instance log" in _inst and "Hourly limit" in _inst,
-      f"the Instance tracker page: its switch, the log's button and the limits, nothing behind a Settings chip ({len(_inst)})")
-YR.InstanceLogShow()
-check(g.HeadstartInstanceLog is not None and g.HeadstartInstanceLog.hidden is False, "the instance log opens in a window of its own")
-YR.InstanceLogToggle()
-check(g.HeadstartInstanceLog.hidden is True, "and shuts again (/headstart instances, the on-screen icon)")
-check(len(g.SEEN_ICONS) == 0, "Settings builds a page the first time it's opened: the trainer's isn't yet")
 # a page built unseen (a search builds every page) starts nothing of its own: the swing timer's sample swings ran on
 # your bars after a search, until the next fight (the review, 2026-10-21)
 lua.execute("""local YR = HeadstartNS
@@ -863,10 +507,8 @@ lua.execute("""local YR = HeadstartNS
     YR.SwingDB().on, YippRouteDB.qolOff = SWING_WAS, QOL_WAS""")
 check(g.SAMPLES_BEFORE is False and g.SAMPLES_UNSEEN is False,
       f"a search builds the Combat bars page unseen: no sample swings on your bars ({g.SAMPLES_BEFORE}, {g.SAMPLES_UNSEEN})")
-for key in ("camps", "bags", "vendors", "group", "quests", "reminders", "gear", "trinkets", "xpbar", "character", "trainer", "route"):
+for key in ("camps", "group", "quests", "reminders", "trinkets", "xpbar", "character"):
     YR.ShowSettingsTab(YR, key)        # every page builds, and fills, without an error
-icons = [g.SEEN_ICONS[i] for i in range(1, len(g.SEEN_ICONS) + 1)]
-check(any("Seal of" in t or "Holy Light" in t for t in icons), f"trainer rows carry the spell's icon: {icons[:2]}")
 YR.ShowSettingsTab(YR, "talents")         # (the talent window's page; talent builds are the Levelling tab's)
 check(YR.WindowTab() == "interface", f"the Talent window page is on the Interface tab ({YR.WindowTab()})")
 found = YR.SettingsSearch("talent build")
@@ -897,23 +539,23 @@ check(len(YR.SettingsSearch("zzqqxx") or []) == 0, "nothing matches: an empty li
 lua.execute("""local F = getmetatable(CreateFrame()) F.SetAlpha = function(self, a) self.alpha = a end""")
 def _rows_shown(page, card):
     return [e.row.hidden is not True for e in YR.SettingsIndex().values() if e.key == page and not e.card and e.of and e.of.title == card]
-g.YippRouteDB.restock, g.YippRouteDB.cardsOpen = False, None
-YR.ShowSettingsTab(YR, "vendors")
+g.YippRouteDB.questItems, g.YippRouteDB.cardsOpen = False, None
+YR.ShowSettingsTab(YR, "quests")
 YR.RefreshWindow(YR)
-_shut = _rows_shown("vendors", "Restock")
-_V = YR.SettingsLayout("vendors")
-_restock = [cd for cd in _V.cards.values() if cd.title == "Restock"][0]
-_restock.head.scripts.OnMouseUp(_restock.head)          # a click on its row
-_open = _rows_shown("vendors", "Restock")
-_quiet = all(e.row.alpha == 0.45 for e in YR.SettingsIndex().values() if e.key == "vendors" and not e.card and e.of and e.of.title == "Restock")
-g.YippRouteDB.restock = True
+_shut = _rows_shown("quests", "Quest item buttons")
+_V = YR.SettingsLayout("quests")
+_qi = [cd for cd in _V.cards.values() if cd.title == "Quest item buttons"][0]
+_qi.head.scripts.OnMouseUp(_qi.head)          # a click on its row
+_open = _rows_shown("quests", "Quest item buttons")
+_quiet = all(e.row.alpha == 0.45 for e in YR.SettingsIndex().values() if e.key == "quests" and not e.card and e.of and e.of.title == "Quest item buttons")
+g.YippRouteDB.questItems = True
 YR.RefreshWindow(YR)
-_awake = all(e.row.alpha == 1 for e in YR.SettingsIndex().values() if e.key == "vendors" and not e.card and e.of and e.of.title == "Restock")
-check(len(_shut) > 0 and not any(_shut) and all(_open) and _quiet and _awake and g.YippRouteDB.cardsOpen["vendors:Restock"] is True,
-      f"Restock: its settings shut to begin with; a click on its row opens them - quiet while it is off, awake on - and that is kept ({len(_shut)})")
-_restock.head.scripts.OnMouseUp(_restock.head)
-check(not any(_rows_shown("vendors", "Restock")) and g.YippRouteDB.cardsOpen["vendors:Restock"] is None, "clicked again: shut")
-g.YippRouteDB.restock = None
+_awake = all(e.row.alpha == 1 for e in YR.SettingsIndex().values() if e.key == "quests" and not e.card and e.of and e.of.title == "Quest item buttons")
+check(len(_shut) > 0 and not any(_shut) and all(_open) and _quiet and _awake and g.YippRouteDB.cardsOpen["quests:Quest item buttons"] is True,
+      f"Quest item buttons: its settings shut to begin with; a click on its row opens them - quiet while it is off, awake on - and that is kept ({len(_shut)})")
+_qi.head.scripts.OnMouseUp(_qi.head)
+check(not any(_rows_shown("quests", "Quest item buttons")) and g.YippRouteDB.cardsOpen["quests:Quest item buttons"] is None, "clicked again: shut")
+g.YippRouteDB.questItems = None
 YR.RefreshWindow(YR)
 # A card whose feature is several settings has one main switch: off puts them to off and keeps them, on puts them
 # back as they were - the first time, a start of its own (the owner, 2026-10-20: "everything can be switched on
@@ -940,17 +582,9 @@ _kept = lua.eval("""(function()
     ws[2](false)
     if ws[1]() then out[#out + 1] = "window scale off: reads on" end
     YippRouteDB.acceptInvites, YippRouteDB.whisperInvite, YippRouteDB.kept, YippRouteDB.cardOn = nil, nil, nil, nil
-    -- one that works on another addon, that addon not loaded: it says so and stays off (the review, 2026-10-21)
-    local rs, KEPT_RXP = M.rxpSkin, RXP
-    RXP, PRINTS = nil, {}
-    rs[2](true)
-    if rs[1]() or (YippRouteDB.cardOn and YippRouteDB.cardOn.rxpSkin) then out[#out + 1] = "RestedXP skin on without RestedXP: reads on" end
-    if not (PRINTS[1] and PRINTS[1]:find("RestedXP isn't loaded")) then out[#out + 1] = "RestedXP skin on without RestedXP: nothing said" end
-    RXP, YippRouteDB.kept, YippRouteDB.cardOn = KEPT_RXP, nil, nil
     return table.concat(out, "; ") end)()""")
 check(_kept == "", f"a card of several settings: off keeps them, on puts them back, the first time a start of its own ({_kept})")
-# the features stand on All features in the order of their cards on the page - within a group (Automation
-# stands first, whatever pages its features are on)
+# the features stand on All features in the order of their cards on the page - within a group
 _order = {}
 for e in YR.SettingsIndex().values():
     _order.setdefault(e.key, {"top": [], "cards": []})["cards" if e.card else "top"].append(e.label)
@@ -1009,7 +643,7 @@ _sw.on, _sw.health, _sw.power, _sw.cast = _was
 YR.RefreshWindow(YR)
 # a feature's switch is in the head of its own card (a block of switches at the top of the page sent you looking)
 _idx = [e for e in YR.SettingsIndex().values() if e.key == "trinkets"]
-check(not any(e.label == "On this page" for e in _idx) and any(e.card and e.label == "Trinket auto-swap" for e in _idx),
+check(not any(e.label == "On this page" for e in _idx) and any(e.card and e.label == "Trinket buttons" for e in _idx),
       "no block of switches at the top of a page: each card has its own")
 # Nothing folds by hand, and a page whose features are on has every setting in sight
 _sw.on, _sw.cast = True, None
@@ -1028,9 +662,6 @@ check(found[1].row.hidden is not True and YR.SettingsSearching() is False, "the 
 _sw.on, _sw.cast = _was[0], _was[3]
 YR.SettingsSearch("")
 YR.RefreshWindow(YR)
-YR.ShowSettingsTab(YR, "recap")
-check(all(_rows_shown("recap", "Death recap")) == bool(g.YippRouteDB.deathRecap) and len(_rows_shown("recap", "Death recap")) > 1,
-      "a page with one card: its options there while the recap is on")
 # Pixel-exact controls: at 2560 x 1440 and the game's own UI scale (0.64) a point is 1.2 screen pixels - the switch is
 # then 48 x 24 pixels drawn from that size in its strip, the knob 20, the checkbox 22 (the owner, 2026-10-21: "feels so
 # low resolution"). The strip's layout in Style.lua is read back from the TGA make_controls.py drew.
@@ -1111,7 +742,7 @@ g.SlashCmdList.HEADSTART("transfer")
 _text = YR.TransferExport()
 _back = lua.eval("function(t) local d, why = HeadstartNS.TransferRead(t) return { d = d, why = why } end")(_text)
 check(g.HeadstartTransferWindow is not None and g.HeadstartTransferWindow.hidden is False and _text.startswith("HEADSTART-SETTINGS 1")
-      and _back.d is not None and _back.d.settings > 3 and _back.d.db.runs is None and g.YippRouteDB.runs is not None,
+      and _back.d is not None and _back.d.settings > 3 and _back.d.db.runs is None,
       f"/headstart transfer: the window, and this account's settings written and read back ({len(_text)} letters, {_back.why})")
 g.HeadstartTransferWindow.Hide(g.HeadstartTransferWindow)
 YR.ShowSettingsTab(YR, "quests")
@@ -1122,11 +753,9 @@ _open = _G.lift
 _G.SetOpen(_wm, False)
 _lift = _G.lift
 check(_lift > _open and _G.tail is not None, f"what a page keeps under its cards comes up as a card above it shuts ({_open} to {_lift})")
-g.YippRouteDB.restock = None
 check(True, "settings page with reward settings opens")
-YR.ShowSettingsTab(YR, "trainer")        # the Trainer tab: the class's spells with a choice each
-check(True, "settings Trainer tab opens")
-# the Trainer page lists what a trainer teaches: Sinister Strike from its second rank (level 6), no talent's own ranks
+# the trainer data (New at your trainer, the bar planner) lists what a trainer teaches: Sinister Strike from its second
+# rank (level 6), no talent's own ranks
 _ts = open(os.path.join(ROOT, "Data", "TrainerSpells.lua"), encoding="utf-8").read()
 _rogue = _ts[_ts.index("    ROGUE = function()"):_ts.index("    SHAMAN = function()")]
 check('{ 1757, 6, "Sinister Strike", 2,' in _rogue and "Fist Weapon Specialization" not in _rogue and '"Stealth", 1,' in _rogue,
@@ -1146,78 +775,15 @@ YR.ShowSettingsTab(YR, "quests")
 check(YR.WindowTab() == "qol" and YR.SettingsLayout("quests") is not None,
       "the Quests page, the reward picker's, opens with a hand-picked reward on file")
 YR.RewardSettings(YR).chosen[123] = None
-# the routes switch from chat and on the Route settings page (where the route options dim while it's off)
-was_routes = g.YippRouteDB.routes
-g.SlashCmdList.HEADSTART("routes off")
-check(g.YippRouteDB.routes is False, "/headstart routes off")
-YR.ShowSettingsTab(YR, "route")
-g.SlashCmdList.HEADSTART("routes on")
-check(g.YippRouteDB.routes is True, "/headstart routes on")
-g.YippRouteDB.routes = was_routes
 # every page of the settings menu opens and refreshes (an old tab name still finds its page)
-for key in ("camps", "bags", "vendors", "group", "reminders", "gear", "character", "trainer", "route", "qol"):
+for key in ("camps", "group", "reminders", "character", "qol"):
     YR.ShowSettingsTab(YR, key)
 check(True, "every settings page opens")
-# two tabs, each with its own menu: QoL's pages (Instances among them) and Levelling's (Route settings)
-YR.ToggleWindow(YR, "instances")
-check(YR.WindowTab() == "qol", f"Instances is on the QoL tab: {YR.WindowTab()}")
-YR.ShowSettingsTab(YR, "route")
-check(YR.WindowTab() == "levelling", f"Route settings is on the Levelling tab: {YR.WindowTab()}")
-YR.ToggleWindow(YR, "run")
-check(YR.WindowTab() == "levelling", "This run is on the Levelling tab")
-# The Levelling tab: Next route and All routes (here, with the routes installed), This run, and Settings at its foot.
-# Building routes went on 2026-10-29 - the editor, Save as route, Share, Import - and the two route pages came back the
-# same day, shown only with a routes addon (the owner: "hent dem tilbake bare med rutene installert").
-for _key in ("where", "library", "run", "route"):
-    YR.ToggleWindow(YR, _key)
-    check(YR.WindowTab() == "levelling" and YR.WindowPage() == _key, f"{_key}: on the Levelling tab, built and filled ({YR.WindowPage()})")
-_menu = {k: YR.TourTarget(f"levelling:{k}") for k in ("where", "library", "run", "route")}
-check(all(_menu.values()) and _menu["where"].text.text == "Next route" and _menu["library"].text.text == "All routes"
-      and _menu["run"].text.text == "This run" and _menu["route"].text.text == "Settings" and YR.TourTarget("levelling:builds") is None,
-      "the menu, with the routes installed: Next route, All routes, This run, and Settings (Talents is QoL's)")
-check(YR.TourTarget("levelling").text.text == "Routes" and [t.title for t in YR.TourSteps().values() if t.at == "levelling"] == ["Routes"],
-      "the tab is called Routes (Levelling until 2026-10-21), on the tab and in the tour")
-check(YR.InsertStep is None and YR.ShareOpen is None and YR.AskSaveRunAsRoute is None, "nothing of building routes is left to call")
-# Next route: the one to take, and at most three after it
-YR.ToggleWindow(YR, "where")
-_w = YR.WherePageShown()
-check(_w.best is not None and 1 <= _w.after <= 3 and _w.load in ("Load in RestedXP", "In RestedXP now"),
-      f"Next route: {_w.best} to take, and the next {_w.after}")
-# All routes: this character's, or every race's; the one to take marked; Load, and no Edit
-g.YippRouteDB.allRoutes = None
-YR.ToggleWindow(YR, "library")
-_mine = list(YR.LibraryShown().values())
-g.YippRouteDB.allRoutes = True
-YR.RefreshWindow(YR)
-_every = list(YR.LibraryShown().values())
-g.YippRouteDB.allRoutes = None
-YR.RefreshWindow(YR)
-_keys = [r.key for r in _mine]
-check("coldridge" in _keys and "northshire" not in _keys and len(_every) > len(_mine),
-      f"All routes: this character's ({len(_mine)}), every race's ({len(_every)})")
-check(any(r.key == _w.best and r.state in ("Take this one", "In RestedXP", "Your version", "Update waiting") for r in _mine),
-      f"the route to take is marked on All routes ({[(r.key, r.state) for r in _mine][:3]})")
-lua.execute("""
-function FindButton(label)
-    for _, f in ipairs(FRAMES) do
-        local t = rawget(f, "text")
-        if type(t) == "table" and rawget(t, "text") == label then return f end
-    end
-end""")
-check(g.FindButton("Edit") is None and g.FindButton("See the steps") is None and g.FindButton("Import a route...") is None
-      and g.FindButton("Load") is not None, "All routes and Next route: Load, and no Edit, See the steps or Import")
-# with the routes off: their pages are the switch that turns them on; Talents is everyone's
-_was_routes = g.YippRouteDB.routes
-g.YippRouteDB.routes = False
-YR.ToggleWindow(YR, "library")
-_off = YR.WindowPage()
-_off_lit = _menu["library"].selected is True
-YR.ToggleWindow(YR, "builds")
-_talents = YR.WindowShowing("builds") and YR.WindowTab() == "qol"
-g.YippRouteDB.routes = _was_routes
-YR.ToggleWindow(YR, "where")
-check(_off == "routesoff" and _off_lit and _talents,
-      f"routes off: All routes is the switch that turns them on, lit in the menu; Talents (QoL) opens ({_off})")
+# three tabs: QoL, Interface and Character setup (the fourth, Routes, went with the routes on 2026-11-18)
+check(YR.TourTarget("levelling") is None and YR.TourTarget("setup") is not None and YR.TourTarget("interface") is not None
+      and not any(s.at in ("levelling", "automation") for s in YR.TourSteps().values())
+      and YR.WherePageShown is None and YR.LibraryShown is None and YR.RouteSettingsLayout is None,
+      "three tabs - QoL, Interface, Character setup - and nothing of the Routes tab left, in the window or the tour")
 # Talents (QoL, Levelling): the trees and the order by level of the build in view; its switch follows that build here
 YR.ToggleWindow(YR, "builds")
 check(YR.WindowTab() == "qol" and YR.SettingsMenuGroups()["builds"] == "Levelling", "Talents is a QoL page, in the Levelling group")
@@ -1244,24 +810,6 @@ _n0 = len(YR.TalentOwn(_b["class"]).points)
 check(_b.own is True and _b.clear.IsShown(_b.clear) and not _b.notice.IsShown(_b.notice) and _n1 == 1 and _after.rows == 1 and _n0 == 0,
       f"Talents, your own build: a click adds a point and it is in the order by level, a right-click takes it off ({_n1}, {_after.rows}, {_n0})")
 _b.pick(YR.TalentBuildsOf(_b["class"])[1].key)
-# Route settings: one list - the routes, group play, recording, the splits and the pace - without what moved
-YR.ToggleWindow(YR, "route")
-_L = YR.RouteSettingsLayout()
-_titles = [cd.title for cd in _L.cards.values()]
-check(_titles == ["Routes", "Group play", "Record runs", "Level splits", "Level pace"] and _L.ledger is True,
-      f"Route settings: one list of five ({_titles})")
-_gone = lua.eval("""(function()
-    local gone = { ["Lock position"] = true, ["X position (pixels)"] = true, ["Y position (pixels)"] = true,
-        ["Times over an hour"] = true, ["Background (percent)"] = true, ["Minimap button"] = true, ["Show level splits"] = true }
-    local found = {}
-    for _, f in ipairs(FRAMES) do
-        local t = rawget(f, "title")
-        if type(t) == "string" and gone[t] then found[#found + 1] = t end
-    end
-    return table.concat(found, ", ") end)()""")
-check(_gone == "", f"the splits' place, lock, background and clock, and the minimap button, are not on it ({_gone})")
-_st = YR.SplitsStyle(YR)
-check(_st.lock is True and _st.bg == 0 and _st.clock == "full", "the splits: locked (Arrange places them), no background, the long clock")
 # One-pixel lines: at 1.2 pixels to a point, a border's edge is 1/1.2 of a point
 lua.execute("""
 KEPT_PU = PixelUtil
@@ -1274,10 +822,8 @@ HAIR = HeadstartNS.Style.Border(CreateFrame())
 PixelUtil = KEPT_PU
 F.GetEffectiveScale, F.SetHeight, F.SetWidth = nil, nil, nil""")
 check(abs(g.HAIR[1].h * 1.2 - 1) < 1e-9 and abs(g.HAIR[3].w * 1.2 - 1) < 1e-9, f"a border's edge is one screen pixel ({g.HAIR[1].h})")
-YR.ShowSettingsTab(YR, "trainer")
-check(YR.WindowTab() == "qol", "the Trainer page is on the QoL tab")
 # the menu's pages by their names, old ones included (the skins and the talent window had their own)
-for key in ("start", "xpbar", "swing", "chat", "windows", "instances", "main", "rxpskin", "dmgskin", "skins", "talentwin"):
+for key in ("start", "xpbar", "swing", "chat", "windows", "main", "rxpskin", "dmgskin", "skins", "talentwin"):
     YR.ShowSettingsTab(YR, key)
 check(True, "Chat, Bars & windows, the two skins and the pages' old names open")
 check(lua.eval('HeadstartNS.WindowTab()') == "interface", "the old names of the merged pages (the skins, the camps) open their page"
@@ -1286,16 +832,11 @@ for key, tab in (("home", "qol"), ("quests", "qol"), ("group", "qol"), ("general
                  ("windows", "interface"), ("talents", "interface"), ("skins", "interface"), ("invites", "qol"), ("talentwin", "interface")):
     YR.ShowSettingsTab(YR, key)
     check(YR.WindowTab() == tab, f"{key} opens on the {tab} tab ({YR.WindowTab()})")
-found = YR.SettingsSearch("hourly limit")
-check(found is not None and len(found) == 1 and found[1].key == "instances",
-      "the instance tracker's settings are found on the Instances page")
-YR.SettingsGo(found[1])
-check(YR.WindowTab() == "qol" and YR.SettingsLayout("instances") is not None, "and going to one opens that page, on its tab")
 found = YR.SettingsSearch("micro menu")
 check(found is not None and len(found) >= 1 and all(found[i].key == "windows" for i in range(1, len(found) + 1)),
       "the bag bar and micro menu are on Bars & windows")
 # a feature is found by the name a player would type, and by words that aren't in its name
-for words, page in (("death recap", "recap"), ("died", "recap"), ("altoholic", "alts"), ("campfire", "journey"), ("flight timer", "journey"), ("rxp guide", "skins"), ("dps details", "skins"),
+for words, page in (("altoholic", "alts"), ("campfire", "journey"), ("flight timer", "journey"), ("dps details", "skins"),
                     ("skip cinematic", "general"), ("minimap button", "general"), ("accent colour", "general")):
     found = YR.SettingsSearch(words)
     check(found is not None and len(found) >= 1 and found[1].key == page, f"searching \"{words}\" finds the {page} page")
@@ -1310,10 +851,7 @@ missing = lua.eval("""(function()
         for i = 2, #group do
             local f = group[i]
             if not f.go and not have[f.page .. "/" .. f.section] then out[#out + 1] = f.name end
-            -- (RestedXP skin can't be on with no RestedXP loaded, as here: that is tested with the main switches)
-            if f.get and f.name == "RestedXP skin" and not YR.RXPSkinAvailable() then
-                if f.get() then out[#out + 1] = f.name .. " reads on without RestedXP" end
-            elseif f.get then
+            if f.get then
                 local was = f.get() and true or false
                 f.set(not was)
                 if (f.get() and true or false) == was then out[#out + 1] = f.name .. " switch" end
@@ -1328,13 +866,13 @@ check(missing == "", f"every card on All features opens a section that exists, a
 g.YippRouteDB.homeFolded = None
 YR.RefreshWindow(YR)
 _heads = list(YR.HomeHeads().values())
-_auto = [h for h in _heads if h.name == "Automation"][0]
+_auto = [h for h in _heads if h.name == "Levelling"][0]
 _cards = list(_auto.cards.values())
 _open = not _auto.shut and all(c.hidden is not True for c in _cards) and " of " in str(_auto.count.text)
 _auto.fn(_auto)
-_shut = _auto.shut is True and all(c.hidden is True for c in _cards) and g.YippRouteDB.homeFolded.Automation is True
+_shut = _auto.shut is True and all(c.hidden is True for c in _cards) and g.YippRouteDB.homeFolded.Levelling is True
 _auto.fn(_auto)
-check(_open and _shut and not _auto.shut and all(c.hidden is not True for c in _cards) and g.YippRouteDB.homeFolded.Automation is None,
+check(_open and _shut and not _auto.shut and all(c.hidden is not True for c in _cards) and g.YippRouteDB.homeFolded.Levelling is None,
       f"All features: a group starts open, a click on its heading folds it (remembered), again opens it ({_auto.count.text})")
 # the boat timer: off as Headstart comes; on, at Ratchet's dock, it shows the boat there and when it leaves
 check(not YR.Option("boatTimer"), "the boat timer starts off")
@@ -1520,6 +1058,29 @@ lua.execute("NAV_ON = false Fire('NAVIGATION_FRAME_DESTROYED')")
 check(not YR.WorldMarkerShown(), "the game's spot gone (pin reached or taken away): the marker too")
 lua.execute("NAV_ON = true Fire('NAVIGATION_FRAME_CREATED', NAV_REGION)")
 check(YR.WorldMarkerShown(), "a new one: there again")
+# the game's own marker (showInGameNavigation, Wowhead 2026-11-19): one mark on the spot - ours stays away while the
+# game's is on; the Marker choice switches, and the setting goes back as it was when the world marker goes off
+lua.execute("""KEPT_CVAR_WP = C_CVar
+    CV = { showInGameNavigation = '0' }
+    C_CVar = { GetCVarBool = function(n) return CV[n] == '1' end, SetCVar = function(n, v) CV[n] = tostring(v) return true end }
+    local m = HeadstartWorldMarker
+    m.fn(m, 1) WM_OURS = HeadstartNS.WorldMarkerGoal()
+    CV.showInGameNavigation = '1' m.fn(m, 1) WM_THEIRS = HeadstartNS.WorldMarkerGoal()
+    CV.showInGameNavigation = '0' YippRouteDB.navWas = nil
+    WM_PICK = HeadstartNS.WorldMarkerUseGame(true) WM_SET, WM_WAS = CV.showInGameNavigation, YippRouteDB.navWas
+    m.fn(m, 1) WM_GAME_GOAL = HeadstartNS.WorldMarkerGoal()
+    YippRouteDB.waypoint = false HeadstartNS.ApplyParts()
+    WM_BACK, WM_WAS2 = CV.showInGameNavigation, YippRouteDB.navWas
+    YippRouteDB.waypoint = true HeadstartNS.ApplyParts()
+    WM_AGAIN = CV.showInGameNavigation
+    HeadstartNS.WorldMarkerUseGame(false) WM_OURS_AGAIN = CV.showInGameNavigation
+    YippRouteDB.waypoint = false HeadstartNS.ApplyParts() YippRouteDB.waypoint = true HeadstartNS.ApplyParts()
+    C_CVar = KEPT_CVAR_WP""")
+check(g.WM_OURS == 1 and g.WM_THEIRS == 0, f"the game's own marker on: ours draws nothing, one mark on the spot ({g.WM_OURS}, {g.WM_THEIRS})")
+check(g.WM_PICK is True and g.WM_SET == '1' and g.WM_WAS == '0' and g.WM_GAME_GOAL == 0 and g.YippRouteDB.waypointLook is None,
+      "Marker: the game's - its setting on, what it was kept, ours away")
+check(g.WM_BACK == '0' and g.WM_WAS2 is None and g.WM_AGAIN == '1' and g.WM_OURS_AGAIN == '0',
+      f"the world marker off: the setting as it was; on again: the game's again; Headstart's picked: off ({g.WM_BACK}, {g.WM_AGAIN}, {g.WM_OURS_AGAIN})")
 g.SlashCmdList.HEADSTART("way")
 check(g.WP.set is None, "/headstart way alone: the pin taken away")
 # following RestedXP's arrow: the pin on its step's spot, set again only when that moves
@@ -1770,7 +1331,7 @@ missing = lua.eval("""(function()
     return table.concat(out, ", ") end)()""")
 check(missing == "", f"the tour: every hint has the part of the window it points at ({missing})")
 YR.WelcomeShow()
-lua.execute("local b = HeadstartTour.next for i = 1, 9 do b.fn(b) end")
+lua.execute("local b = HeadstartTour.next for i = 1, #HeadstartNS.TourSteps() - 1 do b.fn(b) end")   # (to the last hint)
 check(g.HeadstartTour.title.text == "Quality of life" and YR.WindowTab() == "qol", "the tour runs through in the window, on the QoL tab")
 lua.execute("local b = HeadstartTour.next b.fn(b)")
 check(g.HeadstartTour.hidden, "and is gone at Done")
@@ -1871,20 +1432,19 @@ g.HeadstartPlanner.Hide(g.HeadstartPlanner)
 YR.Setup.Toggle(YR.Setup)
 check(g.YippSetupFrame is not None, "the first-time window builds with its Plan my bars button")
 YR.Setup.Toggle(YR.Setup)
-YR.ShowSettingsTab(YR, "route")
 # the minimap button exists and the settings switch hides it
 check(g.HeadstartMinimapButton is not None and g.HeadstartMinimapButton.hidden is not True, "minimap button shown")
 YR.ShowMinimapButton(YR, False)
 check(g.HeadstartMinimapButton.hidden is True and g.YippRouteDB.minimapButton is False, "minimap button can be hidden")
 # its right-click menu: every window of ours whose feature is on, and Settings and the tour always (the test audit,
 # 2026-10-20: the menu had no test)
-lua.execute("KEPT_RECAP_M, KEPT_LOOT_M = YippRouteDB.deathRecap, YippRouteDB.lootFeed YippRouteDB.deathRecap, YippRouteDB.lootFeed = false, false")
+lua.execute("KEPT_RECAP_M, KEPT_LOOT_M = YippRouteDB.chatLog, YippRouteDB.lootFeed YippRouteDB.chatLog, YippRouteDB.lootFeed = false, false")
 _menu = [str(e[2]) for e in YR.WindowList().values()]
-check("Settings" in _menu and "Headstart tour" in _menu and "The last time you died" not in _menu and "Loot log" not in _menu,
+check("Settings" in _menu and "Headstart tour" in _menu and "Chat log" not in _menu and "Loot log" not in _menu,
       f"the minimap button's menu: Settings and the tour, and no window of a feature that is off ({_menu})")
-lua.execute("YippRouteDB.deathRecap, YippRouteDB.lootFeed = true, true")
+lua.execute("YippRouteDB.chatLog, YippRouteDB.lootFeed = true, true")
 _menu = [str(e[2]) for e in YR.WindowList().values()]
-check("The last time you died" in _menu and "Loot log" in _menu, f"a feature turned on: its window in the menu ({_menu})")
+check("Chat log" in _menu and "Loot log" in _menu, f"a feature turned on: its window in the menu ({_menu})")
 YR.WindowMenu(g.HeadstartMinimapButton)
 _dm = g.HeadstartDropMenu
 check(_dm is not None and _dm.IsShown(_dm) and len(_dm.options) == len(_menu),
@@ -1989,15 +1549,17 @@ _binds = re.findall(r'<Binding name="(\w+)"([^>]*)>\s*(.*?)\s*</Binding>', _bxml
 lua.execute("""local YR = HeadstartNS
     KEYS_DID = {}
     local function Did(what) return function(...) KEYS_DID[#KEYS_DID + 1] = what end end
-    KEPT_KEYS = { YR.AltsToggle, YR.ChatLogToggle, YR.LootLogToggle, YR.WindowMenu, YR.ToggleWindow, YR.Setup, YR.InviteTarget, YR.LeaveGroup, YR.UseGearSet }
+    KEPT_KEYS = { YR.AltsToggle, YR.ChatLogToggle, YR.LootLogToggle, YR.WindowMenu, YR.ToggleWindow, YR.Setup, YR.InviteTarget, YR.LeaveGroup, YR.UseGearSet, YR.SetTrackSwap }
     YR.AltsToggle, YR.ChatLogToggle, YR.LootLogToggle = Did("alts"), Did("chat"), Did("loot")
     YR.WindowMenu = function(at) KEYS_DID[#KEYS_DID + 1] = at == nil and "menu at the pointer" or "menu elsewhere" end
     YR.ToggleWindow, YR.Setup = Did("window"), { LayoutNext = function() KEYS_DID[#KEYS_DID + 1] = "next profile" return true end }
     YR.InviteTarget, YR.LeaveGroup = Did("invite"), Did("leave")
-    YR.UseGearSet = function(n) KEYS_DID[#KEYS_DID + 1] = "set " .. tostring(n) end""")
+    YR.UseGearSet = function(n) KEYS_DID[#KEYS_DID + 1] = "set " .. tostring(n) end
+    YR.SetTrackSwap = function(on, say) KEYS_DID[#KEYS_DID + 1] = "tracking " .. tostring(on) .. (say and " said in chat" or "") end""")
 _want = {"HEADSTART_WINDOW": "window", "HEADSTART_MENU": "menu at the pointer", "HEADSTART_LAYOUT": "next profile",
          "HEADSTART_ALTS": "alts", "HEADSTART_CHATLOG": "chat", "HEADSTART_LOOTLOG": "loot", "HEADSTART_INVITE": "invite",
-         "HEADSTART_LEAVE": "leave", **{f"HEADSTART_GEARSET{i}": f"set {i}" for i in range(1, 6)}}
+         "HEADSTART_LEAVE": "leave", "HEADSTART_TRACKSWAP": "tracking true",
+         **{f"HEADSTART_GEARSET{i}": f"set {i}" for i in range(1, 6)}}
 _keys_bad = []
 for _name, _attrs, _body in _binds:
     lua.execute("KEYS_DID = {}")
@@ -2013,9 +1575,9 @@ for _name, _attrs, _body in _binds:
         _keys_bad.append("BINDING_HEADER_HEADSTART missing")
 check(len(_binds) == len(_want) and not _keys_bad, f"every key: named in Key Bindings, and does what its name says ({len(_binds)} keys; {_keys_bad})")
 lua.execute("""local YR, k = HeadstartNS, KEPT_KEYS
-    YR.AltsToggle, YR.ChatLogToggle, YR.LootLogToggle, YR.WindowMenu, YR.ToggleWindow, YR.Setup, YR.InviteTarget, YR.LeaveGroup, YR.UseGearSet =
-        k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8], k[9]""")
-lua.execute("YippRouteDB.deathRecap, YippRouteDB.lootFeed = KEPT_RECAP_M, KEPT_LOOT_M")
+    YR.AltsToggle, YR.ChatLogToggle, YR.LootLogToggle, YR.WindowMenu, YR.ToggleWindow, YR.Setup, YR.InviteTarget, YR.LeaveGroup, YR.UseGearSet, YR.SetTrackSwap =
+        k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8], k[9], k[10]""")
+lua.execute("YippRouteDB.chatLog, YippRouteDB.lootFeed = KEPT_RECAP_M, KEPT_LOOT_M")
 # /headstart perf: Headstart's memory, and its time a frame where the game's profiler is on
 if YR.PerfLines is not None:
     lua.execute("""KEPT_PROF = C_AddOnProfiler
@@ -2066,6 +1628,7 @@ YR.ShowMinimapButton, YR.BuildMinimapButton = _show, _build
 
 # the split settings: size, lines and position
 YR.ShowSplits(YR, True)
+g.Fire("TIME_PLAYED_MSG", 100, 0)       # (the box draws its times once the server has answered /played)
 lua.execute("YR_ST = nil")
 stl = YR.SplitsStyle(YR)
 stl.size = 18; stl.rate = False
@@ -2075,7 +1638,8 @@ pos = g.YippRouteDB.splitsPos
 check(pos[1] == "TOPLEFT" and pos[2] == 300 and pos[3] == -150, f"splits placed in pixels: {list(pos.values())}")
 # long times: the short clock drops the seconds past an hour; columns can be hidden
 sf = g.HeadstartSplitsFrame
-run_rec = [r for r in [g.YippRouteDB.splits.runs[k] for k in g.YippRouteDB.splits.runs.keys()] if r.name == "Tester-Realm"][0]
+run_rec = g.YippRouteDB.splits.runs[g.GUID]     # the record the box shows: this character's (keyed by its GUID; every
+                                               # test character is called Tester-Realm, so the name picked one at random)
 old_elapsed = run_rec.elapsed
 run_rec.elapsed = 46 * 3600 + 55 * 60 + 53
 YR.ApplySplitsStyle(YR)
@@ -2090,7 +1654,7 @@ stl.clock, stl.levelCol, stl.size, stl.rate = "full", True, 14, True
 run_rec.elapsed = old_elapsed
 YR.ApplySplitsStyle(YR)
 # /hs opens Settings, and closes the window when Settings is already showing
-YR.ToggleWindow(YR, "run")
+YR.ToggleWindow(YR, "setup")
 g.SlashCmdList.HEADSTARTSETTINGS("")
 check(g.HeadstartWindow is not None and g.HeadstartWindow.hidden is False, "/hs opens Settings")
 g.SlashCmdList.HEADSTARTSETTINGS("")
@@ -2103,28 +1667,6 @@ function FindButton(label)
     end
 end
 ''')
-
-# This run: clicking a quest action shows its details, with its Wowhead link to copy
-YR.ToggleWindow(YR, "run")
-lua.execute('''
-function ClickFirstQuestRow()
-    for _, f in ipairs(FRAMES) do
-        local a = rawget(f, "action")
-        if type(a) == "table" and (a.e[2] == "accept" or a.e[2] == "turnin") and rawget(f, "fn") then
-            f.fn(f)
-            return a.e[3]
-        end
-    end
-end
-function FindText(prefix)
-    for _, f in ipairs(FRAMES) do
-        local t = rawget(f, "text")
-        if type(t) == "string" and t:sub(1, #prefix) == prefix then return t end
-    end
-end''')
-qid = g.ClickFirstQuestRow()
-link = g.FindText("https://www.wowhead.com/forever/quest=")
-check(qid is not None and link == f"https://www.wowhead.com/forever/quest={qid}", f"clicking a quest in This run shows its Wowhead link: {link}")
 
 # The first-time setup window's Set up doesn't set anything up yet: it opens the Character settings,
 # for this character's class, so every choice is seen first.
@@ -2142,151 +1684,34 @@ g.YippSetupFrame.setup.fn(g.YippSetupFrame.setup)
 said = [str(g.PRINTS[i]) for i in range(n_prints + 1, len(g.PRINTS) + 1)]
 check(any("layout" in p_ for p_ in said), f"and its Set up layout sets up at once: {said[:1]}")
 
-# Group play. A route with "#roles A,B" becomes a solo route plus one per role; steps marked
-# "#role X" are only that role's (or "#role solo": only when alone).
-text = """#name 1-5 Test (Launch)
-#group Headstart Launch (A)
-#roles A,B
-#next Headstart Launch (A)BS5-11 Next (Launch)
-step
-    .accept 1 >> Accept Everyone
-step
-    #role A
-    .accept 2 >> Accept Runner only
-step
-    #role B
-    .accept 3 >> Accept Killer only
-step
-    #role solo
-    .accept 4 >> Accept Alone only
-""".replace("BS", chr(92))
-g.GROUPTEST = YR
-lua.execute('''GROUPTEST.GroupRouteNames = { ["5-11 Next (Launch)"] = { ["Duo A"] = true, ["Duo B"] = true } }''')
-vs = YR.RoleVersions(text)
-solo, a_, b_ = vs[1], vs[2], vs[3]
-check("Accept Everyone" in solo and "Alone only" in solo and "Runner only" not in solo and "#roles" not in solo,
-      "solo route: everyone's steps and the solo ones, no role steps")
-check("#name 1-5 Test (Launch) (Duo A)" in a_ and "Runner only" in a_ and "Killer only" not in a_ and "Alone only" not in a_
-      and "#role" not in a_, "Duo A: its own steps and everyone's, named (Duo A)")
-check("5-11 Next (Launch) (Duo B)" in b_, "Duo B hands over to the next route's Duo B")
-dm = """#name 19-20 Dungeon Test
-step
-    .accept 10 >> Accept Everyone
-step
-    .accept 11 >> Accept Deadmines quest
-    .dungeon DM
-step
-    .accept 12 >> Accept Without the dungeon
-    .dungeon !DM
-"""
-vs = YR.RoleVersions(dm)
-solo, duo = vs[1], vs[2]
-check(len(vs) == 6 and "Deadmines quest" in duo and ".dungeon" not in duo and "Without the dungeon" not in duo,
-      "a route with dungeon steps gets group versions: the dungeon steps always show there, their no-dungeon versions go")
-check("Deadmines quest" in solo and "Without the dungeon" in solo and ".dungeon DM" in solo,
-      "alone, RestedXP's own dungeon setting still decides")
-
-# sharing and accepting
-lua.execute('''C_QuestLog.SetSelectedQuest = function(id) SELECTED_QUEST = id end
-IN_GROUP = true; PUSHED = {}; SENT = {}''')
-g.Fire("GROUP_ROSTER_UPDATE")
-check(len(g.SENT) >= 1 and str(g.SENT[1][2]).startswith("H	"), "in a group, Headstart says hello (version, role, step)")
-g.Fire("QUEST_ACCEPTED", 183)
-check(len(g.PUSHED) == 1 and g.PUSHED[1] == 183, "a route quest taken from an NPC is shared with the party")
-g.Fire("QUEST_ACCEPTED", 99999)
-check(len(g.PUSHED) == 1, "a quest that isn't on the route is not shared")
-lua.execute("NPC_IS_PLAYER = true; QUEST = 182; ACCEPTED_OFFER = 0")
-g.Fire("QUEST_DETAIL")
-check(g.ACCEPTED_OFFER == 1, "a route quest a party member shares is accepted")
-g.Fire("QUEST_ACCEPTED", 182)
-check(len(g.PUSHED) == 1, "and not shared back")
-lua.execute("QUEST = 99999; ACCEPTED_OFFER = 0")
-g.Fire("QUEST_DETAIL")
-check(g.ACCEPTED_OFFER == 0, "a shared quest that isn't on the route still asks")
-lua.execute("NPC_IS_PLAYER = false; QUEST = 200")
-n = len(g.PRINTS)
-g.Fire("CHAT_MSG_ADDON", "Headstart", "H	9.9.9	Duo B		0", "PARTY", "Friend-Realm")
-said = [str(g.PRINTS[i]) for i in range(n + 1, len(g.PRINTS) + 1)]
-check(not any("has Headstart 9.9.9" in p_ for p_ in said), "a newer Headstart in the party: not said in chat")
-lua.execute("IN_GROUP = false")
-
-# Keep what the route needs: 4 Chunks of Boar Meat for Stocking Jetsteam, needed from Coldridge on (before
-# the quest is even accepted) until it is turned in. Skill-up lines (.collect with flags) don't count.
-count, what = YR.RouteNeed(769)
-check(count == 4 and what == "Stocking Jetsteam", f"the route needs 4 Chunks of Boar Meat for Stocking Jetsteam: {count} {what}")
-count, what = YR.RouteNeed(2886)
-check(count == 6 and what == "Beer Basted Boar Ribs", f"and 6 Crag Boar Ribs for Beer Basted Boar Ribs: {count} {what}")
-check(YR.RouteNeed(4470) is None, "Simple Wood (a cooking skill-up line, not a quest) isn't kept")
-# selling one at a vendor warns, and is logged; away from a vendor (using it) nothing happens
-run = g.YippRouteDB.runs["Tester-Realm"]
-g.BAGS[1 * 100 + 3] = lua.eval("{ itemID = 769, stackCount = 7 }")
-n_ev, n_print = len(run.ev), len(g.PRINTS) if g.PRINTS else 0
-g.MerchantFrame.shown = True
-g.HOOKS["UseContainerItem"](1, 3)
-last = run.ev[len(run.ev)]
-check(last[2] == "sell" and last.item == 769 and last.count == 7 and last.need == 4, f"the sale is logged: {last[2]} {last.item} x{last.count}")
-said = [str(g.PRINTS[i]) for i in range(1, len(g.PRINTS) + 1)] if g.PRINTS else []
-check(any("still needs 4 for Stocking Jetsteam" in p_ for p_ in said), "and it warns: the route still needs 4 for Stocking Jetsteam")
-g.MerchantFrame.shown = False
-n = len(run.ev)
-g.HOOKS["UseContainerItem"](1, 3)
-check(len(run.ev) == n, "using an item away from a vendor is not a sale")
-g.DONE[317] = True
-check(YR.RouteNeed(769) is None, "once Stocking Jetsteam is turned in, the meat is free to sell")
-g.DONE[317] = None
-check(YR.RouteNeed(2770) is None, "Copper Ore is free to sell when you're not on Camping 101: Blacksmithing")
-g.ONQUEST[96044] = True
-count, what = YR.RouteNeed(2770)
-check(count == 20 and what == "Camping 101: Blacksmithing", f"on Camping 101: Blacksmithing, the ore is kept for the skill-ups: {count} {what}")
-g.ONQUEST[96044] = None
-lua.execute("MONEY = 1234")
-g.Fire("PLAYER_LEVEL_UP", 7)
-check(run.ev[len(run.ev)].money == 1234, "every logged event carries your money, so training costs can be measured")
-# quest-item loot is logged from the chat line
-g.Fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:2886::|h[Crag Boar Rib]|h|rx2.")
-last = run.ev[len(run.ev)]
-check(last[2] == "loot" and last.item == 2886 and last.count == 2, f"looting 2 Crag Boar Ribs (a route item) is logged: {last[2]} {last.item}")
-n = len(run.ev)
-g.Fire("CHAT_MSG_LOOT", "Someone receives loot: |cffffffff|Hitem:2886::|h[Crag Boar Rib]|h|r.")
-check(len(run.ev) == n, "somebody else's loot is not")
-
-# Stop run: the splits clock and the log stop; Resume carries on without counting the pause
-splits_rec = [r for r in [g.YippRouteDB.splits.runs[k] for k in g.YippRouteDB.splits.runs.keys()] if r.name == "Tester-Realm"]
+# Stop run (Level splits, on the Journey page): the clock and the levels stop; Resume carries on without counting the
+# pause; a run can be kept out of "vs best"
 YR.StopRun(YR)
-check(YR.RunStopped(YR) and run.ev[len(run.ev)][2] == "stop" and run.stopped, "Stop this run: the log ends with a stop")
-n = len(run.ev)
-g.Fire("PLAYER_LEVEL_UP", 9)
-check(len(run.ev) == n, "nothing is logged after the stop")
+_stopped = YR.RunStopped(YR)
 YR.ResumeRun(YR)
-check(not YR.RunStopped(YR) and run.ev[len(run.ev)][2] == "resume", "Resume: logging carries on")
+check(_stopped and not YR.RunStopped(YR), "Stop this run, then Resume: stopped, and going again")
 YR.SetRunCounts(YR, False)
 check(not YR.RunCounts(YR), "a run can be kept out of vs best")
 YR.SetRunCounts(YR, True)
+YR.ShowSettingsTab(YR, "journey")
+_splits_rows = [e.label for e in YR.SettingsIndex().values() if e.key == "journey" and e.of and e.of.title == "Level splits"]
+check(all(w in _splits_rows for w in ("Level splits", "Compare with", "The run to compare with", "This character's run", "A run to beat")),
+      f"the Level splits card on the Journey page: its switch, the comparison, Stop run and a run to beat ({len(_splits_rows)} rows)")
+_stop_btn = [e.row for e in YR.SettingsIndex().values() if e.key == "journey" and e.label == "This character's run"]
+check(len(_stop_btn) == 1, "Stop run is one row there")
 
-# Every death skip in the shipped routes is followed by a step not already done (else it vanishes)
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import check_deathskips
-import glob as _glob
-vanish = []
-for f in _glob.glob(os.path.join(check_deathskips.ROOT, "Guides", "*.lua")) + _glob.glob(os.path.join(check_deathskips.ROOT, "Guides", "Levelling", "*.lua")):
-    vanish += check_deathskips.check(f)
-check(not vanish, "every death skip is followed by a step still to do" + "".join("\n     " + v for v in dict.fromkeys(vanish)))
-
-# No grey quest handed in anywhere on the route, for any Alliance race and class (tools/check_levels.py)
-import check_levels
-greys = check_levels.everyone()
-check(not greys, "no grey hand-ins for any race and class" + "".join(
-    f"\n     {race} {cls}: {r[0]} step {r[1]}: {r[3]} {r[4]} (quest {r[5]}, you ~{r[6]})" for race, cls, r in greys))
-
-reds = check_levels.red_mobs()
-check(not reds, "no red mobs to kill outside dungeons" + "".join(
-    f"\n     {race} {cls}: {r[0]} step {r[1]}: {r[4]} (level {r[5]}, you ~{r[6]})" for race, cls, r in reds))
-
-# Every class on the Lean openers, which the checks above don't walk (tools/check_lean.py)
-import check_lean
-lean = check_lean.everyone()
-check(not lean, "no step on a Lean opener's route that a class can't finish" + "".join(
-    f"\n     {race} {cls}: {route} step {n}: {what}" for race, cls, route, n, what in lean))
+# RestedXP's trainer automation, switched off by the auto trainer (taken out 2026-11-18) while it was on: given back once
+lua.execute("""KEPT_RXP_T = RXP
+    RXP = { settings = { profile = { enableTrainerAutomation = false } } }
+    YippRouteDB.rxpTrainerWasOn = true
+    HeadstartNS.GiveBackRxpTrainer()
+    RXP_T_BACK, RXP_T_FLAG = RXP.settings.profile.enableTrainerAutomation, YippRouteDB.rxpTrainerWasOn
+    RXP.settings.profile.enableTrainerAutomation = false
+    HeadstartNS.GiveBackRxpTrainer()
+    RXP_T_AGAIN = RXP.settings.profile.enableTrainerAutomation
+    RXP = KEPT_RXP_T""")
+check(g.RXP_T_BACK is True and g.RXP_T_FLAG is None and g.RXP_T_AGAIN is False,
+      "RestedXP's trainer automation the auto trainer had switched off: on again, once; turned off after that, left off")
 
 # The flight timer (its own fake API)
 import smoke_flight
@@ -2302,11 +1727,7 @@ bad += smoke_transfer.run()
 import smoke_camp
 bad += smoke_camp.run()
 
-# The bank deposit (its own fake API)
-import smoke_bank
-bad += smoke_bank.run()
-
-# Restock, reminders, upgrades and party quests (their own fake API)
+# The reminders (their own fake API)
 import smoke_qol
 bad += smoke_qol.run()
 
@@ -2314,71 +1735,8 @@ bad += smoke_qol.run()
 import smoke_planner
 bad += smoke_planner.run()
 
-# Buy later: the Paladin's Wooden Mallet (6s31 in Kharanos, skipped if you're short) comes back
-lua.execute("""
-C_Timer.After = function(_, fn) fn() end
-EQUIPPED_LINK, BAGS, MERCHANT, BOUGHT_AT, POPUP = nil, {}, {}, nil, nil
-function GetInventoryItemLink() return EQUIPPED_LINK end
-C_Item = C_Item or {}
-C_Item.GetItemCount = function(id) return BAGS[id] or 0 end
-C_Item.GetItemStats = function() return { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 2.0 } end
-function IsEquippedItem() return false end
-function GetMerchantNumItems() return #MERCHANT end
-function GetMerchantItemID(i) return MERCHANT[i] end
--- Forever has C_MerchantFrame.GetItemInfo only (the global GetMerchantItemInfo is Vanilla UI, not there)
-C_MerchantFrame = { GetItemInfo = function(i) return { name = "x", price = 631, stackCount = 1, numAvailable = -1, isUsable = true, hasExtendedCost = false } end }
-function BuyMerchantItem(i) BOUGHT_AT = i end
-function IsShiftKeyDown() return false end
-YippSetupCharDB = YippSetupCharDB or {}
-YippSetupCharDB.toldBuy = nil
-""")
-shop = YR.ShoppingList()
-mallet = [shop[i] for i in range(1, len(shop) + 1) if shop[i].item == 2493]
-check(len(mallet) == 1 and mallet[0].price == 631 and mallet[0].npc == "Grawn Thromwyn",
-      f"buy later reads the Wooden Mallet from the route: {[(e.name, e.price, e.npc) for e in mallet]}")
-n_prints = len(g.PRINTS)
-lua.execute("MONEY = 500; Fire('PLAYER_MONEY')")
-check(len(g.PRINTS) == n_prints, "short of 6s31: nothing said")
-lua.execute("MONEY = 700; Fire('PLAYER_MONEY')")
-said = [str(g.PRINTS[i]) for i in range(n_prints + 1, len(g.PRINTS) + 1)]
-check(any("Wooden Mallet" in x and "afford" in x for x in said), f"with 7s: told once where to buy it: {said}")
-lua.execute("Fire('PLAYER_MONEY')")
-check(len(g.PRINTS) == n_prints + 1, "told only once")
-lua.execute("MERCHANT = { 2901, 2493 }; Fire('MERCHANT_SHOW')")
-check(g.POPUP == "HEADSTART_BUY_LATER", "at a vendor who sells it: asked whether to buy it")
-lua.execute("POPUP = nil; BAGS[2493] = 1; Fire('MERCHANT_SHOW')")
-check(g.POPUP is None, "already have one: not asked")
-lua.execute("BAGS[2493] = nil; EQUIPPED_LINK = 'x'; C_Item.GetItemStats = function() return { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9.0 } end; Fire('MERCHANT_SHOW')")
-check(g.POPUP is None, "your weapon is already better: not asked")
-
-# The auto trainer (its own fake API)
-import smoke_trainer
-bad += smoke_trainer.run()
-import smoke_mailstep
-bad += smoke_mailstep.run()
-# the log's position track on an account that doesn't use routes: other characters' samples go once
-# (events stay, this character's log stays whole); never on an account that has had routes on
-lua.execute("""
-KEEP_ROUTES, KEEP_EVER = YippRouteDB.routes, YippRouteDB.routesEver
-YippRouteDB.routes, YippRouteDB.routesEver = false, nil
-YippRouteDB.runs["Other-Realm"] = { ev = { { 1, "accept" } }, track = { { 1 }, { 2 }, { 3 } } }
-ME_TRACK = #YippRouteDB.runs[YR_KEY].track
-""".replace("YR_KEY", '"' + YR.CharKey() + '"'))
-check(YR.DropIdleTracks() >= 3 and len(g.YippRouteDB.runs["Other-Realm"].track) == 0 and len(g.YippRouteDB.runs["Other-Realm"].ev) == 1
-      and len(g.YippRouteDB.runs[YR.CharKey()].track) == g.ME_TRACK, "routes never on: another character's position samples go, its events and this character's log stay")
-lua.execute('YippRouteDB.runs["Other-Realm"].track = { { 1 } }; YippRouteDB.routesEver = true')
-check(YR.DropIdleTracks() == 0 and len(g.YippRouteDB.runs["Other-Realm"].track) == 1, "an account that has had routes on: nothing is dropped, routes off or not")
-lua.execute('YippRouteDB.routes = true; YippRouteDB.routesEver = nil')
-check(YR.DropIdleTracks() == 0 and g.YippRouteDB.routesEver is True, "routes on: nothing dropped, and remembered")
-lua.execute('YippRouteDB.runs["Other-Realm"] = nil; YippRouteDB.routes, YippRouteDB.routesEver = KEEP_ROUTES, KEEP_EVER')
-import smoke_stepkeeper
-bad += smoke_stepkeeper.run()
-import smoke_questskip
-bad += smoke_questskip.run()
 import smoke_trinkets
 bad += smoke_trinkets.run()
-import smoke_instances
-bad += smoke_instances.run()
 import smoke_boats
 bad += smoke_boats.run()
 import smoke_workout
@@ -2387,8 +1745,6 @@ import smoke_xpbar
 bad += smoke_xpbar.run()
 import smoke_talentfade
 bad += smoke_talentfade.run()
-import smoke_rxpskin
-bad += smoke_rxpskin.run()
 import smoke_dmgskin
 bad += smoke_dmgskin.run()
 import smoke_whisper
@@ -2397,14 +1753,6 @@ import smoke_swing
 bad += smoke_swing.run()
 import smoke_barhide
 bad += smoke_barhide.run()
-import smoke_editmode
-bad += smoke_editmode.run()
-import smoke_skipquests
-bad += smoke_skipquests.run()
-import smoke_wherenext
-bad += smoke_wherenext.run()
-import smoke_noroutes
-bad += smoke_noroutes.run()
 import smoke_window
 bad += smoke_window.run()
 # Naowh Forever's Glimmer is a part of NaowhForever_QoL since its 1.1.13: asked there whether it is on (ours looked for an
@@ -2438,18 +1786,16 @@ end""")
 _a, _b, _none = _route(YR)
 check(_a is True and _b is False and _none is None,
       f"RestedXP's step: its NPC is it, another isn't, and with no step under the arrow nothing is said ({_a}, {_b}, {_none})")
-import smoke_recap
-bad += smoke_recap.run()
 import smoke_chatlog
 bad += smoke_chatlog.run()
 import smoke_lootfeed
 bad += smoke_lootfeed.run()
-import smoke_runstore
-bad += smoke_runstore.run()
+import smoke_goldfarm
+bad += smoke_goldfarm.run()
+import smoke_nodepins
+bad += smoke_nodepins.run()
 import smoke_idle
 bad += smoke_idle.run()
-import smoke_pins
-bad += smoke_pins.run()
 import smoke_welcome
 bad += smoke_welcome.run()
 import smoke_cinematic
@@ -2462,6 +1808,10 @@ import smoke_talents
 bad += smoke_talents.run()
 import smoke_glimmer
 bad += smoke_glimmer.run()
+import smoke_tracking
+bad += smoke_tracking.run()
+import smoke_cooldowns
+bad += smoke_cooldowns.run()
 import smoke_npcmarkers
 bad += smoke_npcmarkers.run()
 import smoke_questlfg
@@ -2470,12 +1820,8 @@ import smoke_alts
 bad += smoke_alts.run()
 import smoke_macrohelper
 bad += smoke_macrohelper.run()
-import smoke_pace
-bad += smoke_pace.run()
-# The tests that are scripts of their own - Character setup's (Setup.lua, SetupUI.lua and Layouts.lua have no other),
-# the camping reminder's and the live move's - run here too, so one smoke run is all of it (the test audit,
-# 2026-10-20: these three were run by hand only).
-import smoke_camping
-bad += smoke_camping.run()
+# The tests that are scripts of their own - Character setup's (Setup.lua, SetupUI.lua and Layouts.lua have no other)
+# and the live move's - run here too, so one smoke run is all of it (the test audit, 2026-10-20: they were run by
+# hand only).
 bad += _apart()
 sys.exit(1 if bad else 0)

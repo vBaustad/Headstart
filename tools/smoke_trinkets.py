@@ -125,56 +125,16 @@ C_EquipmentSet = {
     def worn():
         return (g.WORN[13], g.WORN[14])
 
-    # off until turned on: a used trinket stays when you haven't asked for swaps
-    ex("WORN[13] = 1 WORN[14] = 2 BAG[1] = 3 BAG[2] = 4 CD[1] = { NOW, 120 }")
-    YR.TrinketDB().order[1] = 1
-    YR.TrinketDB().order[2] = 3
-    ex("Tick()")
-    check(g.WORN[13] == 1 and g.EQUIPS == 0, "swaps are off until you turn them on: nothing changes")
+    # nothing changes a trinket by itself (the swaps it made - by an order of yours, and when mounted or swimming -
+    # were taken out on 2026-11-18): an account that had them on keeps nothing running
+    g.YippRouteDB.trinketAuto, g.YippRouteDB.trinketMount, g.YippRouteDB.trinketSwim = True, True, True
+    YR.ApplyParts()
+    ex("WORN[13] = 1 WORN[14] = 2 BAG = { 3, 4, 11122 } CD[1] = { NOW, 120 } MOUNTED = true Tick()")
+    check(worn() == (1, 2) and g.EQUIPS == 0, f"an old swap setting left on: nothing changes, used or mounted {worn()}")
     check(g.Ticking() == 0 and not any(f.ev and len(list(f.ev)) > 0 for f in list(g.FRAMES.values())[1:]),
-          "and with the bar and every swap off nothing ticks and nothing is listened for")
-    ex("MOUNTED = true BAG[3] = 11122 Tick() MOUNTED = false BAG[3] = nil CD[1] = nil")
-    check(g.WORN[14] == 2, "no Carrot either until you turn it on")
-    g.YippRouteDB.trinketAuto = True
-    g.YippRouteDB.trinketMount = True
-    # flagged for PvP: paused
-    ex("PVP = true CD[1] = { NOW, 120 } Tick()")
-    check(g.WORN[13] == 1, "flagged for PvP: no swap by itself")
-    ex("PVP = false CD[1] = nil")
-    for k in list(YR.TrinketDB().order.keys()):
-        YR.TrinketDB().order[k] = None
-
-    # your order: 1 (best), 2, then 3 (no use: always ready). Wearing 1 and 2, 3 in the bag.
-    ex("WORN[13] = 1 WORN[14] = 2 BAG[1] = 3 BAG[2] = 4")
-    order = YR.TrinketDB().order
-    for i, v in enumerate((1, 2, 3), start=1):
-        order[i] = v
-    ex("Tick()")
-    check(worn() == (1, 2) and g.EQUIPS == 0, f"both of the best two ready: nothing changes {worn()}")
-    # you use trinket 1: a 2-minute cooldown. The first ready one in the order, 3, goes in.
-    ex("CD[1] = { NOW, 120 } Tick()")
-    check(worn() == (3, 2), f"1 used: 3 (next ready in the order) goes in its slot {worn()}")
-    ex("NOW = NOW + 5 Tick()")
-    check(worn() == (3, 2), f"a pass later: no swapping back and forth while 1 cools down {worn()}")
-    # 1 is ready again: back in (the 30 s it then gets for going on isn't "used")
-    ex("NOW = NOW + 120 Tick()")
-    check(worn() == (1, 2), f"1 ready again: back in, over the lower 3 {worn()}")
-    ex("NOW = NOW + 2 Tick()")
-    check(worn() == (1, 2), f"its 30 s for going on doesn't count as used: it stays {worn()}")
-    # a trinket you put on by hand that isn't in the order: left alone
-    ex("BAG[2] = nil BAG[2] = 2 WORN[14] = 4 CD[2] = nil Tick()")
-    check(worn() == (1, 4), f"your own choice (4, not in the order) stays {worn()}")
-    # a slot switched off: left alone even when its trinket is used
-    ex("WORN[14] = 2 BAG[2] = 4")
-    YR.TrinketDB().auto[13] = False
-    ex("CD[1] = { NOW, 120 } Tick()")
-    check(worn()[0] == 1, f"top slot switched off: 1 stays though it's used {worn()}")
-    YR.TrinketDB().auto[13] = None
-    # in a fight: nothing; when it ends, the swap
-    ex("COMBAT = true Tick()")
-    check(worn()[0] == 1, "in a fight: no swap")
-    ex("COMBAT = false Tick()")
-    check(worn()[0] == 3, f"after it: the swap {worn()}")
+          "and with the bar off nothing ticks and nothing is listened for")
+    g.YippRouteDB.trinketAuto, g.YippRouteDB.trinketMount, g.YippRouteDB.trinketSwim = None, None, None
+    ex("MOUNTED = false CD = {} BAG = { 3, 4 }")
     # a swap asked for by hand in a fight waits for the end
     ex("COMBAT = true")
     ex("SAID = {} local p = print print = function(m) SAID[#SAID + 1] = tostring(m) p(m) end")
@@ -190,26 +150,6 @@ C_EquipmentSet = {
     YR.TrinketEquip(4, 14)
     check(YR.TrinketQueued(14) is None, "picked another, then the one you wear: nothing waits")
     ex("COMBAT = false")
-
-    # order editing
-    YR.TrinketToggleList(4)
-    check(list(YR.TrinketDB().order.values())[-1] == 4, "added to the list: at the end")
-    YR.TrinketMove(4, -1)
-    check(list(YR.TrinketDB().order.values()) == [1, 2, 4, 3], f"moved up one: {list(YR.TrinketDB().order.values())}")
-    YR.TrinketToggleList(4)
-    check(4 not in list(YR.TrinketDB().order.values()), "toggled again: off the list")
-
-    # swap when mounted: the Carrot in the bottom slot, and the trinket back after
-    g.YippRouteDB.trinketAuto = False
-    ex("WORN[13] = 1 WORN[14] = 2 BAG = { 3, 11122 } MOUNTED = true Tick()")
-    check(g.WORN[14] == 11122, f"mounted: Carrot on a Stick in the bottom slot ({g.WORN[14]})")
-    ex("MOUNTED = false Tick()")
-    check(g.WORN[14] == 2, f"off the mount: the trinket you wore is back ({g.WORN[14]})")
-    g.YippRouteDB.trinketMount = False
-    ex("MOUNTED = true Tick()")
-    check(g.WORN[14] == 2, "turned off: no Carrot")
-    check(g.Ticking() == 0, "the last swap turned off: the second isn't counted any more")
-    ex("MOUNTED = false")
 
     # how many buttons: one per trinket you have (worn or in your bags), at most two; off: always two
     def shown():
@@ -243,63 +183,41 @@ C_EquipmentSet = {
     YR.UseGearSet("nothing")
     check(any("You have: 1 Tank, 2 Fishing" in str(g.PRINTS[i]) for i in range(1, len(g.PRINTS) + 1)),
           "an unknown set: chat lists the ones you have")
-    # one walk of the bags per pass, however many trinkets are listed (it was several walks per trinket)
+    # one walk of the bags for every look in one moment
     ex("WALKS = 0 local n = C_Container.GetContainerNumSlots C_Container.GetContainerNumSlots = function(b) WALKS = WALKS + 1 return n(b) end")
-    g.YippRouteDB.trinketAuto = True
     for _ in range(3):
-        YR.TrinketAuto()
         YR.TrinketSlotsShown()
-    check(0 < g.WALKS <= 5, f"three passes in one moment: the bags are walked once ({g.WALKS} bag reads for 5 bags)")
+    check(0 < g.WALKS <= 5, f"three looks in one moment: the bags are walked once ({g.WALKS} bag reads for 5 bags)")
 
-    # finer swapping. A trinket in the bags with 20 s left is as good as ready: going on costs 30 anyway.
-    def fresh(extra=""):
-        g.YippRouteDB.trinketMount, g.YippRouteDB.trinketSwim = None, None
-        ex("MOUNTED, SWIMMING, COMBAT = false, false, false WORN[13] = 1 WORN[14] = 2 BAG = { 3, 4 } CD = {} " + extra)
-        o = YR.TrinketDB().order
-        for i in range(len(list(o.values())), 0, -1):
-            o[i] = None
-        for i, v in enumerate((1, 2, 4), start=1):
-            o[i] = v
-    fresh("CD[1] = { NOW, 120 } CD[4] = { NOW - 100, 120 }")
-    ex("Tick()")
-    check(worn() == (4, 2), f"1 used, 4 has 20 s left: 4 goes on (it gets 30 for going on anyway) {worn()}")
-    g.YippRouteDB.trinketAutoSoon = 0
-    fresh("CD[1] = { NOW, 120 } CD[4] = { NOW - 100, 120 }")
-    ex("Tick()")
-    check(worn() == (1, 2), f"set to wait until it is ready: 4 stays in the bag {worn()}")
-    # 30 is the most it can be: past that the one that went on reads as used and comes off again
-    g.YippRouteDB.trinketAutoSoon = 45
-    fresh("CD[1] = { NOW, 120 } CD[4] = { NOW - 80, 120 }")
-    ex("Tick()")
-    check(worn() == (1, 2), f"set past 30, a trinket with 40 s left: not put on (it would swap back and forth) {worn()}")
-    g.YippRouteDB.trinketAutoSoon = None
-    # a used trinket stays on for the seconds you asked
-    g.YippRouteDB.trinketAutoDelay = 20
-    fresh("CD[1] = { NOW, 120 }")
-    ex("Tick()")
-    check(worn() == (1, 2), f"used a moment ago, to stay 20 s: it stays {worn()}")
-    ex("NOW = NOW + 21 Tick()")
-    check(worn() == (4, 2), f"21 s on: swapped {worn()}")
-    g.YippRouteDB.trinketAutoDelay = None
-    # ... and while its effect is on you
-    ex("BUFF = true C_UnitAuras = { GetAuraDataBySpellName = function(unit, name) return BUFF and name == 'Use' and {} or nil end }")
-    fresh("CD[1] = { NOW, 120 }")
-    ex("Tick()")
-    check(worn() == (1, 2), f"its effect still on you: it stays {worn()}")
-    g.YippRouteDB.trinketAutoBuff = False
-    ex("Tick()")
-    check(worn() == (4, 2), f"that turned off: swapped though the effect runs {worn()}")
-    g.YippRouteDB.trinketAutoBuff = None
-    ex("BUFF = false")
-    g.YippRouteDB.trinketAuto = None
-    ex("Tick()")
-    check(g.Ticking() == 0, "all of it off again: nothing ticks")
     # the look, as set and within its limits
     g.YippRouteDB.trinketBarSize, g.YippRouteDB.trinketFlyDir, g.YippRouteDB.trinketBarLeft = 500, "sideways", "use"
     look = YR.TrinketLook()
     check(look.size == 64 and look.gap == 6 and look.dir == "up" and look.left == "use" and look.show == "always" and look.numbers is True,
           "the buttons' look: a size past the limit is the limit, an unknown direction is up, the rest as it was")
     g.YippRouteDB.trinketBarSize, g.YippRouteDB.trinketFlyDir, g.YippRouteDB.trinketBarLeft = None, None, None
+    # the gap between the buttons, within its limits, and a button lighting up under the mouse - all there is to see
+    # with tooltips off (the owner, 2026-11-13)
+    g.YippRouteDB.trinketBarGap = 40
+    hi = YR.TrinketLook().gap
+    g.YippRouteDB.trinketBarGap = -3
+    lo = YR.TrinketLook().gap
+    g.YippRouteDB.trinketBarGap, g.YippRouteDB.trinketBarTips = None, False
+    tips_off = YR.TrinketLook().tips
+    g.YippRouteDB.trinketBarTips = None
+    check(hi == 24 and lo == 0 and YR.TrinketLook().gap == 6 and tips_off is False and YR.TrinketLook().tips is True,
+          f"the gap: 0 to 24, 6 unless set ({lo}, {hi}); tooltips on unless turned off")
+    kept_style = YR.Style
+    YR.Style = lua.eval("{ C = { accent = { 1, 0.56, 0.2, 1 }, accentD = { 1, 0.56, 0.2, 0.16 }, lineHi = { 1, 1, 1, 0.16 } } }")
+    ex("""GLOW_B = { icon = {}, edges = { Color = function(self, c) self.c = c end } }
+        function GLOW_B:CreateTexture() local t = { SetAllPoints = function() end,
+            SetColorTexture = function(self, ...) self.col = { ... } end, SetShown = function(self, on) self.on = on end }
+            return t end""")
+    b = g.GLOW_B
+    YR.TrinketGlow(b, True)
+    lit = b.glow is not None and b.glow.on is True and b.edges.c[4] == 1 and b.edges.c[1] == 1 and b.edges.c[2] == 0.56
+    YR.TrinketGlow(b, False)
+    check(lit and b.glow.on is False and b.edges.c[2] == 1, "under the mouse: the edge in the accent colour and a soft fill; gone as it leaves")
+    YR.Style = kept_style
     return bad
 
 

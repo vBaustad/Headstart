@@ -235,9 +235,9 @@ YR.Part(PickingNow, { "QUEST_COMPLETE" }, function() Choose(10) end)
 -- quality of life on.
 local windowsHooked
 YR.Part(function()
-    -- (only where one of the two things it is for is on: the routes, or reward picking. With neither,
-    -- RestedXP's windows are not hooked and its settings are never touched.)
-    return type(_G.RXP) == "table" and YR.QoLOn() and (YR.RoutesOn() or YR:RewardSettings().on == true)
+    -- (only with reward picking on: without it RestedXP's windows are not hooked and its settings are never
+    -- touched. Holding Shift kept RestedXP's quest automation out of a window for the routes too, until 2026-11-18.)
+    return type(_G.RXP) == "table" and YR.QoLOn() and YR:RewardSettings().on == true
 end, nil, nil, { start = function()
     if windowsHooked then return end
     windowsHooked = true
@@ -258,15 +258,6 @@ local function Pause(key)
 end
 
 function YR:HookQuestWindows()
-    for _, name in ipairs({ "GossipFrame", "QuestFrameGreetingPanel", "QuestFrameDetailPanel",
-            "QuestFrameProgressPanel", "QuestFrameRewardPanel" }) do
-        local frame = _G[name]
-        if frame and frame.HookScript then
-            frame:HookScript("OnShow", function()
-                if IsShiftKeyDown() and YR.QoLOn() and YR.RoutesOn() then Pause("enableQuestAutomation") end
-            end)
-        end
-    end
     local reward = _G.QuestFrameRewardPanel
     if reward and reward.HookScript then
         reward:HookScript("OnShow", function()

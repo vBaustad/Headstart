@@ -167,6 +167,9 @@ BAR = { [1] = {kind="spell", id=10329}, [2] = {kind="spell", id=19943}, [3] = {k
 ''')
 YS.Copy(YS)
 print(g.PRINTS[len(g.PRINTS)])
+# (Save bars saves the bars only: the interface is its own button - the owner, 2026-11-18)
+check_ui_alone = lua.eval("YippSetupDB.ui") is None
+YS.SaveSharedUI(YS)
 
 # A fresh paladin: another character with an old macro, its own AutoFeed macro, Blizzard's default bar.
 lua.execute(r'''ME.name = "Alt"; GUID = "Player-1-0000ALT"
@@ -256,14 +259,15 @@ print(("ok  " if shown else "FAIL"), "first /ysetup shows the window")
 bad += not shown
 YS.Toggle(YS)
 
-# A new character with the same name as a deleted one inherits its saved variables ("seen" = true):
-# it still gets the window, because "seen" is kept per GUID.
+# A login puts nothing on and opens nothing (the owner, 2026-11-18: only save and apply when you press a button) - also
+# on a new character with the same name as a deleted one, whose old saved variables say "seen".
 lua.execute('''YippSetupCharDB.seen = true''')
 events = g.FRAMES[2]      # [1] is UIParent, [2] the event frame
 events._OnEvent(events, "PLAYER_ENTERING_WORLD", True, False)
 shown = g.YippSetupFrame.IsShown(g.YippSetupFrame)
-print(("ok  " if shown else "FAIL"), "popup on a new character whose old saved variables say seen")
-bad += not shown
+print(("ok  " if not shown and check_ui_alone else "FAIL"), "a login opens no window by itself, and Save bars saved no interface along")
+bad += shown or not check_ui_alone
+g.YippSetupFrame.Show(g.YippSetupFrame)
 # Apply to this character: the window goes once it's applied; in a fight it stays (nothing can be placed)
 w = g.YippSetupFrame
 lua.execute("COMBAT = true")
@@ -285,46 +289,17 @@ ok = (g.YippSetupCharDB.seen is None and g.YippSetupCharDB.uiApplied is not None
 print(("ok  " if ok else "FAIL"), f"Apply interface: noted, the character not marked done, the window still there for the bars (both offered before: {both})")
 bad += not ok
 w.Hide(w)
-# Set up new characters by themselves (the owner, 2026-10-20): the first login puts the bars and the interface on, no window
-def said(text):
-    return any(text in str(g.PRINTS[i]) for i in range(1, len(g.PRINTS) + 1))
+# An account that had "Set up new characters by themselves" on: a new character's first login puts nothing on
+# (the setting is gone - the owner, 2026-11-18)
 lua.execute("""KEPT_BAR_A, KEPT_MACROS_A = BAR, MACROS
     BAR, MACROS, PRINTS = {}, {}, {}
     YippSetupCharDB.seen, YippSetupCharDB.applied, YippSetupCharDB.uiApplied = nil, nil, nil
+    KEPT_UI_A = YippSetupDB.ui
     YippSetupDB.autoSetup = true""")
 events._OnEvent(events, "PLAYER_ENTERING_WORLD", True, False)
-ok = (not w.IsShown(w) and g.YippSetupCharDB.applied is not None and g.YippSetupCharDB.seen is not None
-      and g.YippSetupCharDB.uiApplied is not None and said("automatic setup") and said("and the interface"))
-print(("ok  " if ok else "FAIL"), "automatic setup: a new character's first login - bars and interface on, no window, chat says so")
-bad += not ok
-# no bars saved for the class: nothing put on, the window as before
-lua.execute("""BAR, MACROS, PRINTS = {}, {}, {}
-    YippSetupCharDB.seen, YippSetupCharDB.applied, YippSetupCharDB.uiApplied = nil, nil, nil
-    KEPT_PROFILE_A = YippSetupDB.classes.PALADIN.profile YippSetupDB.classes.PALADIN.profile = nil""")
-events._OnEvent(events, "PLAYER_ENTERING_WORLD", True, False)
-ok = w.IsShown(w) and g.YippSetupCharDB.applied is None and said("no bars saved for paladin")
-print(("ok  " if ok else "FAIL"), "automatic setup, no bars saved for the class: nothing put on, the window opens, chat says why")
-bad += not ok
-w.Hide(w)
-# no interface saved: the bars alone
-lua.execute("""YippSetupDB.classes.PALADIN.profile = KEPT_PROFILE_A
-    BAR, MACROS, PRINTS = {}, {}, {}
-    YippSetupCharDB.seen, YippSetupCharDB.applied, YippSetupCharDB.uiApplied = nil, nil, nil
-    KEPT_UI_A = YippSetupDB.ui YippSetupDB.ui = nil""")
-events._OnEvent(events, "PLAYER_ENTERING_WORLD", True, False)
-ok = (not w.IsShown(w) and g.YippSetupCharDB.applied is not None and g.YippSetupCharDB.uiApplied is None
-      and said("No interface is saved yet"))
-print(("ok  " if ok else "FAIL"), "automatic setup, no interface saved: the bars alone, and chat says so")
-bad += not ok
-# begun in the login itself, under its loading screen (or the intro) - not by a timer seconds after it - and done there in
-# one go (the owner, 2026-10-21)
-lua.execute("""KEPT_AFTER_AUTO = C_Timer.After C_Timer.After = function() end
-    BAR, MACROS, PRINTS = {}, {}, {} IN_CINEMATIC = true
-    YippSetupCharDB.seen, YippSetupCharDB.applied, YippSetupCharDB.uiApplied = nil, nil, nil""")
-events._OnEvent(events, "PLAYER_ENTERING_WORLD", True, False)
-ok = g.YippSetupCharDB.applied is not None and g.YippSetupCharDB.seen is not None and not YS.Busy()
-lua.execute("C_Timer.After = KEPT_AFTER_AUTO IN_CINEMATIC = false")
-print(("ok  " if ok else "FAIL"), "automatic setup: begun in the login's own event and done under the intro in one go - no timer waited for")
+ok = (not w.IsShown(w) and g.YippSetupCharDB.applied is None and g.YippSetupCharDB.uiApplied is None
+      and len(list(g.BAR.keys())) == 0 and len(list(g.MACROS.keys())) == 0)
+print(("ok  " if ok else "FAIL"), "an old 'set up new characters by themselves': a first login puts no bars, macros or interface on")
 bad += not ok
 lua.execute("""YippSetupDB.ui = KEPT_UI_A YippSetupDB.autoSetup = nil BAR, MACROS = KEPT_BAR_A, KEPT_MACROS_A""")
 # A character where AutoFeed hasn't made its macro yet: AutoFeed is asked to make it (so it owns and
@@ -379,9 +354,10 @@ bad += not ok
 # (one saved table stands in for both characters here: taken as the main's own, not as another character's left behind)
 lua.execute(r'''ME.name = "Main"; GUID = "Player-1-0000MAIN"; YippSetupCharDB.guid = nil''')
 events._OnEvent(events, "PLAYER_ENTERING_WORLD", True, False)
-ok = g.YippSetupDB.ui is not None and g.YippSetupDB.ui.cvars is not None
-print(("ok  " if ok else "FAIL"), "logging in on the main fills in the missing ui")
+ok = g.YippSetupDB.ui is None
+print(("ok  " if ok else "FAIL"), "logging in on the main saves no interface by itself: only Save interface does")
 bad += not ok
+YS.SaveSharedUI(YS)
 
 # The interface is the account's: a rogue set up after the paladin main gets the same chat and Edit Mode,
 # without copying anything on a rogue; the bars stay per class.
@@ -1148,17 +1124,9 @@ report(got == ["General", "Trade", "LocalDefense", "World"], f"chat saved outsid
 got = list(g.OWN_LIST_CHAT[1].channels.values())
 report(got == ["General", "LocalDefense", "World"], f"... and where the game has no such list, the window's own, across the hole ({got})")
 
-# A new character's first login: the main's bars are set while Headstart loads (Blizzard shows them
-# at SETTINGS_LOADED), so Set up layout has no bars left to change and asks for no reload.
-lua.execute('''TOGGLES = { false, false, false, false, false, false, false }
-LOADED = {}
-YippSetupDB.ui = YippSetupDB.ui or {}
-YippSetupDB.ui.bars = { [2] = true, [3] = true, [4] = false }''')
-n = YS.EarlyBars()
-report(n == 2 and g.TOGGLES[1] is True and g.TOGGLES[2] is True, f"first login: the main's bars set before Blizzard shows the bars ({n} changed)")
-lua.execute('''LOADED = { "Bartender4" }; TOGGLES = { false, false, false, false, false, false, false }''')
-report(YS.EarlyBars() is None and g.TOGGLES[1] is False, "... not with a bar addon loaded")
-lua.execute("LOADED = {}")
+# (A new character's first login set the main's bars while Headstart loaded, until 2026-11-18: no bars go on by
+# themselves now.)
+report(lua.eval("YR_SETUP.EarlyBars") is None, "no bars set at a new character's first login")
 
 # Camera: out to the main's distance
 lua.execute('''CAM = 3
@@ -1451,7 +1419,9 @@ lua.execute("StaticPopupDialogs.YIPPSETUP_SPEC.OnAccept(nil, ASKED.data)")
 report(YS.LayoutName() == "Tank", "Switch: on Tank")
 lua.execute("YippSetupDB.specAsk = 'auto' ASKED = nil MYSPEC = 2")
 YS.OnSpecChanged(2, 1)
-report(g.ASKED is None and YS.LayoutName() == "Main", "set to switch by itself: switched, not asked")
+report(g.ASKED is not None and g.ASKED.to == "Main" and YS.LayoutName() == "Tank",
+       "an old 'switch by itself': asked first now, nothing switched until answered (the owner, 2026-11-18)")
+lua.execute("StaticPopupDialogs.YIPPSETUP_SPEC.OnAccept(nil, ASKED.data) ASKED = nil")
 lua.execute("YippSetupDB.specAsk = 'off' MYSPEC = 1")
 YS.OnSpecChanged(1, 2)
 report(g.ASKED is None and YS.LayoutName() == "Main", "turned off: neither")
@@ -1490,62 +1460,28 @@ YS.OnSpecChanged(2, 1)
 report(g.ASKED is None, "one layout left: a spec change asks nothing")
 lua.execute("YR_SETUP:Options().mouseover = 'Purify'")
 lua.execute("YippSetupDB.specAsk = nil YippSetupDB.classes.PALADIN.layouts = nil YippSetupDB.classes.PALADIN.profileName = nil YippSetupCharDB.layoutName = nil YippSetupCharDB.specLayouts = nil BAR[40] = nil YippSetupDB.classes.PALADIN.profile = KEPT_PROFILE7")
-# A profile remembers your bars as you change them
+# A profile changes only when you plan it or press Save bars (the owner, 2026-11-18: "no saving by itself"): a button you
+# change stays yours, and Apply asks before it puts the profile back over it
 lua.execute("""KEPT_PROFILE8 = YippSetupDB.classes.PALADIN.profile
     YippSetupDB.classes.PALADIN.profile = { class = "PALADIN", from = "Main-Realm", planned = true, slots = {
         [1] = { kind = "spell", name = "Holy Light", level = 1 }, [2] = { kind = "spell", name = "Stoneform", level = 1, racial = true },
         [30] = { kind = "spell", name = "Exorcism", level = 20 } } }
-    Fresh() YippSetupCharDB.layout = nil YippSetupCharDB.placed = nil YippSetupCharDB.layoutName = nil YR_SETUP:Options().mouseover = ""
-    YippSetupDB.remember = nil""")
+    Fresh() YippSetupCharDB.layout = nil YippSetupCharDB.placed = nil YippSetupCharDB.layoutName = nil YR_SETUP:Options().mouseover = ''""")
 YS.Apply(YS, None, None, SURE)
 lua.execute("YippSetupCharDB.applied = YippSetupCharDB.applied or time() BAR[2] = nil BAR[5] = { kind = 'spell', id = 20594 } BAR[6] = { kind = 'item', id = 6948 }")
-YS.RememberNow()
+events._OnEvent(events, "ACTIONBAR_SLOT_CHANGED", 5)
+events._OnEvent(events, "SPELLS_CHANGED")
 slots = YS.Profile(YS).slots
-report(slots[5] is not None and slots[5].name == "Stoneform" and slots[2] is None and slots[6] is not None and slots[6].kind == "item",
-       "a spell dragged to another button, an item put on one: in the profile")
-report(slots[30] is not None and slots[30].name == "Exorcism" and slots[1].name == "Holy Light",
-       "a spell planned for a later level keeps its button, and what you didn't touch is as it was")
-report(g.YippSetupCharDB.layout[5] is not None, "and where spells learned later go follows it")
-lua.execute("COMBAT = true BAR[7] = { kind = 'spell', id = 635 }")
-YS.RememberNow()
-report(YS.Profile(YS).slots[7] is None, "in a fight: not read")
-lua.execute("COMBAT = false YippSetupDB.remember = false")
-YS.RememberNow()
-report(YS.Profile(YS).slots[7] is None and YS.Remembers() is False, "turned off: the profile only changes when you plan it or copy into it")
-lua.execute("YippSetupDB.remember = nil YippSetupCharDB.applied = nil")
-YS.RememberNow()
-report(YS.Profile(YS).slots[7] is None, "a character that isn't on the profile: its bars are nobody's profile, and aren't written over one")
-lua.execute("YR_SETUP:Options().mouseover = 'Purify' YippSetupDB.remember = false YippSetupDB.classes.PALADIN.profile = KEPT_PROFILE8")
-# An item you put on a button yourself survives Apply, with "Items" off; and what you dragged a moment ago is saved first
-lua.execute("""KEPT_PROFILE9 = YippSetupDB.classes.PALADIN.profile
-    YippSetupDB.classes.PALADIN.profile = { class = "PALADIN", from = "Main-Realm", slots = {
-        [1] = { kind = "spell", name = "Holy Light", level = 1 }, [9] = { kind = "item", id = 4444, name = "A main's potion" } } }
-    Fresh() YippSetupCharDB.layout = nil YippSetupCharDB.placed = nil YR_SETUP:Options().mouseover = "" YR_SETUP:Options().items = false
-    COUNTS = { [6948] = 1 } C_Item.GetItemCount = function(id) return COUNTS[id] or 0 end
-    YippSetupDB.remember = nil""")
-YS.Apply(YS, None, None, SURE)
-report(g.BAR[9] is None and g.BAR[1] is not None, "Items off: an item this character hasn't got stays off its bars")
-lua.execute("YippSetupCharDB.applied = YippSetupCharDB.applied or time() BAR[12] = { kind = 'item', id = 6948 } ASKED = nil StaticPopup_Show = function(w) ASKED = w end")
-YS.Apply(YS)                # pressed straight after dragging the hearthstone out: asks (set up before) - and has saved it
-report(g.ASKED == "YIPPSETUP_AGAIN" and YS.Profile(YS).slots[12] is not None and YS.Profile(YS).slots[12].id == 6948,
-       "Apply pressed right after a button was dragged out: the bars are saved into the profile first")
-report(YS.Profile(YS).slots[9] is not None, "and the main's potion this character hasn't got keeps its button in the profile")
-YS.Apply(YS, None, None, lua.eval("{ sure = true, barsOnly = true }"))
-report(g.BAR[12] is not None and g.BAR[12].kind == "item" and g.BAR[12].id == 6948 and g.BAR[9] is None,
-       "applied: the hearthstone you carry is back on its button, with Items off")
-lua.execute("YR_SETUP:Options().mouseover = 'Purify' YR_SETUP:Options().items = nil YippSetupDB.remember = false YippSetupDB.classes.PALADIN.profile = KEPT_PROFILE9")
-# "A button changed" from the game for a button that holds what it held: the bars aren't read again
-lua.execute("""YippSetupDB.remember = nil COMBAT = false
-    SCANS = 0 local scan = YR_SETUP.ScanBars YR_SETUP.ScanBars = function(...) SCANS = SCANS + 1 return scan(...) end""")
-YS.RememberNow()
-first = g.SCANS
-YS.RememberNow()
-YS.RememberNow()
-report(first <= 1 and g.SCANS == first, f"asked three times with no button changed: the bars are read once at most ({first}, {g.SCANS})")
-lua.execute("BAR[40] = { kind = 'item', id = 6948 }")
-YS.RememberNow()
-report(g.SCANS == first + 1, f"a button really changed: read again ({g.SCANS})")
-lua.execute("BAR[40] = nil YR_SETUP.RememberNow() YippSetupDB.remember = false")
+report(slots[2] is not None and slots[2].name == "Stoneform" and slots[5] is None and slots[6] is None
+       and lua.eval("YR_SETUP.RememberNow") is None,
+       "a spell dragged to another button, an item put on one: not saved into the profile by themselves")
+report(g.BAR[2] is None and g.BAR[5] is not None and g.BAR[5].id == 20594,
+       "and the planner leaves them where you put them (a learned spell's pass touches no button you changed)")
+lua.execute("ASKED = nil StaticPopup_Show = function(w) ASKED = w end")
+YS.Apply(YS)
+report(g.ASKED == "YIPPSETUP_AGAIN" and YS.Profile(YS).slots[5] is None,
+       "Apply after you changed your bars: asks first, and saves nothing on its way")
+lua.execute("YR_SETUP:Options().mouseover = 'Purify' YippSetupDB.classes.PALADIN.profile = KEPT_PROFILE8")
 report(YS.ProfessionIDs("Accurate Scope") == 3979 and 2580 in list(YS.ProfessionIDs("Find Minerals").values())
        and 2018 in list(YS.ProfessionIDs("Blacksmithing").values())
        and YS.ProfessionIDs("Holy Light") is None and YS.ProfessionIDs("Find Min") is None,
@@ -1569,7 +1505,7 @@ lua.execute("""KEPT_UI = { ui = YippSetupDB.ui, from = YippSetupDB.uiFrom, at = 
     function time() NOW_T = NOW_T + 10 return NOW_T end
     COMBAT = false""")
 me = YS.PlayerKey()
-report(YS.UISource() == "Healer-Realm" and YS.UIName() == "Main" and YS.UIOn() is False and YS.FollowUI() is False
+report(YS.UISource() == "Healer-Realm" and YS.UIName() == "Main" and YS.UIOn() is False and lua.eval("YR_SETUP.FollowUI") is None
        and lua.eval("YippSetupDB.ui == OTHER_UI"),
        "an interface saved on another character, never put on here: this character isn't on it and doesn't change it")
 YS.Scan(YS)
@@ -1583,21 +1519,19 @@ YS.SaveInterface(YS, None, True)
 report(lua.eval("YippSetupDB.ui ~= OTHER_UI") and lua.eval("YippSetupDB.uiFrom") == me and YS.UIOn() is True
        and lua.eval("YippSetupDB.uiPrev.ui == OTHER_UI") and YS.UIBehind() is False,
        "answered: saved from this character, which is on it now, and the one before is kept")
-lua.execute("MARK_UI = YippSetupDB.ui")
-report(YS.FollowUI() is False and lua.eval("YippSetupDB.ui == MARK_UI"), "nothing changed on screen since: not saved again (no one is asked for nothing)")
-lua.execute("CVARS_LIVE = CVARS_LIVE or {} local get = C_CVar.GetCVar C_CVar.GetCVar = function(n) if n == 'autoLootDefault' then return 'changed' end return get(n) end")
-report(YS.FollowUI() is True and lua.eval("YippSetupDB.ui ~= MARK_UI") and lua.eval("YippSetupDB.uiFrom") == me and YS.UIBehind() is False,
-       "a setting changed on this character: saved into the interface quietly")
-lua.execute("MARK_UI = YippSetupDB.ui YippSetupDB.uiFollow = false local get = C_CVar.GetCVar C_CVar.GetCVar = function(n) if n == 'autoLootDefault' then return 'again' end return get(n) end")
-report(YS.FollowUI() is False and lua.eval("YippSetupDB.ui == MARK_UI") and YS.UIFollows() is False, "turned off: it isn't")
-lua.execute("YippSetupDB.uiFollow = nil COMBAT = true")
-report(YS.FollowUI() is False and lua.eval("YippSetupDB.ui == MARK_UI"), "nor in a fight")
+# a setting changed on this character, then logging out: nothing saved into the interface by itself (it was, quietly,
+# until 2026-11-18 - only Save interface saves it now)
+lua.execute("MARK_UI = YippSetupDB.ui local get = C_CVar.GetCVar C_CVar.GetCVar = function(n) if n == 'autoLootDefault' then return 'changed' end return get(n) end")
+events = g.FRAMES[2]
+events._OnEvent(events, "PLAYER_LEAVING_WORLD")
+report(lua.eval("YippSetupDB.ui == MARK_UI") and lua.eval("YR_SETUP.FollowUI") is None and lua.eval("YR_SETUP.UIFollows") is None,
+       "a setting changed, then logging out: the interface isn't saved by itself")
 # saved on another character since: this one is behind, saves nothing over it, and the window asks
 lua.execute("""COMBAT = false
     ELSE_UI = { cvars = { autoLootDefault = "1" }, bars = {}, v = YR_SETUP.UI_VERSION }
     YippSetupDB.ui, YippSetupDB.uiFrom, YippSetupDB.uiScanned = ELSE_UI, "Moray-Realm", time()""")
 behind = lua.eval("{ YR_SETUP.UIBehind() }")
-report(behind[1] is True and behind[2] == "Moray-Realm" and YS.FollowUI() is False and lua.eval("YippSetupDB.ui == ELSE_UI"),
+report(behind[1] is True and behind[2] == "Moray-Realm" and lua.eval("YippSetupDB.ui == ELSE_UI"),
        "the interface saved on another character since: this one is behind, and logging out saves nothing over it")
 w = g.YippSetupFrame
 w.Hide(w)
@@ -1609,39 +1543,24 @@ report(w.IsShown(w) and w.update.IsShown(w.update) and w.keep.IsShown(w.keep) an
        and not w.setup.IsShown(w.setup) and "Moray-Realm" in w.ui.GetText(w.ui) and "Main" in w.ui.GetText(w.ui),
        f"the window asks: changed on the other character, Update or keep this one's ({w.ui.GetText(w.ui)})")
 w.update._OnClick(w.update)
-report(lua.eval("YippSetupCharDB.iface.fresh") is True and YS.FollowUI() is False,
-       "just put on: nothing of this character's is saved until its screen has been looked at once after the reload")
 report(YS.UIBehind() is False and not w.IsShown(w) and lua.eval("YippSetupDB.ui == ELSE_UI") and lua.eval("YippSetupCharDB.iface.sig") is None,
        "Update: the changed interface is put on, this character has that save, and the saved one is untouched")
-lua.execute("SCANS = 0 KEPT_SCANUI = YR_SETUP.ScanUI YR_SETUP.ScanUI = function(...) SCANS = SCANS + 1 return KEPT_SCANUI(...) end")
-YS.UISettle()
-report(lua.eval("YippSetupCharDB.iface.fresh") is None and g.SCANS == 0 and lua.eval("YippSetupDB.ui == ELSE_UI") and YS.FollowUI() is False,
-       "once it has settled, on a character that only uses the interface: nothing read (a hitch seconds into play, for nothing), nothing saved")
-lua.execute("YR_SETUP.ScanUI = KEPT_SCANUI")
 lua.execute("YippSetupDB.uiFrom, YippSetupDB.uiScanned = 'Moray-Realm', time()")
 YS.Toggle(YS)
 w.keep._OnClick(w.keep)
 report(YS.UIBehind() is False and lua.eval("YippSetupDB.ui ~= ELSE_UI") and lua.eval("YippSetupDB.uiFrom") == me and not w.IsShown(w),
        "Keep this character's: saved over the change, from here")
-# One character keeps it up to date, the one it was saved on; the others take its changes at login, unasked
-# (each saving its own made every login on another ask, and each answer the next question - a loop)
+# Changed on the character it was saved on: nothing is put on here at a login (it was, unasked, until 2026-11-18 -
+# Apply interface does it now)
 lua.execute("""KEEP_UI = YippSetupDB.ui
     YippSetupDB.ui, YippSetupDB.uiFrom, YippSetupDB.uiScanned = ELSE_UI, "Moray-Realm", time()
     SAID_UP = {} KEPT_PRINT = YR_SETUP.Print YR_SETUP.Print = function(t) SAID_UP[#SAID_UP + 1] = t end
-    KEPT_OUT = print print = function(...) SAID_UP[#SAID_UP + 1] = table.concat({ ... }, " ") end""")
-YS.UICatchUp()
-said = " / ".join(str(v) for v in g.SAID_UP.values())
-report(YS.UIBehind() is False and not w.IsShown(w) and lua.eval("YippSetupDB.ui == ELSE_UI") and lua.eval("YippSetupCharDB.iface.fresh") is True
-       and "Moray-Realm" in said, f"changed on the one it was saved on: put on here at login, no window, and said in chat ({said[:90]})")
-YS.UISettle()
-lua.execute("KEPT_GET = C_CVar.GetCVar local get = C_CVar.GetCVar C_CVar.GetCVar = function(n) if n == 'lootUnderMouse' then return 'mine' end return get(n) end")
-report(YS.FollowUI() is False and lua.eval("YippSetupDB.ui == ELSE_UI") and lua.eval("YippSetupDB.uiFrom") == "Moray-Realm",
-       "a setting changed here, on a character it wasn't saved on: not saved into it (nobody is asked about it)")
-lua.execute("YippSetupDB.uiFollow = false YippSetupDB.uiFrom, YippSetupDB.uiScanned = 'Moray-Realm', time() SAID_UP = {}")
-YS.UICatchUp()
-report(lua.eval("YR_SETUP.UIBehind() == true") and len(g.SAID_UP) == 0,
-       f"Keep it up to date off: nothing is put on by itself ({list(g.SAID_UP.values())})")
-lua.execute("""YippSetupDB.uiFollow = nil YR_SETUP.Print = KEPT_PRINT print = KEPT_OUT C_CVar.GetCVar = KEPT_GET
+    KEPT_OUT = print print = function(...) SAID_UP[#SAID_UP + 1] = table.concat({ ... }, " ") end
+    KEPT_GET = C_CVar.GetCVar YippSetupCharDB.guid = nil""")
+events._OnEvent(events, "PLAYER_ENTERING_WORLD", True, False)
+report(lua.eval("YR_SETUP.UIBehind() == true") and not w.IsShown(w) and lua.eval("YR_SETUP.UICatchUp") is None,
+       "changed on the one it was saved on: nothing put on at login, no window - Apply interface takes it")
+lua.execute("""YR_SETUP.Print = KEPT_PRINT print = KEPT_OUT C_CVar.GetCVar = KEPT_GET
     YippSetupDB.ui, YippSetupDB.uiFrom, YippSetupDB.uiScanned = KEEP_UI, ME_KEY, time()
     YippSetupCharDB.iface = { name = YR_SETUP.UIName(), seen = YippSetupDB.uiScanned }""".replace("ME_KEY", repr(me)))
 # a second interface, by name
@@ -1669,15 +1588,13 @@ lua.execute("""KEPT_CLASSES, KEPT_CLASS = YippSetupDB.classes, ME.class
     CVARS.nameplateShowSelf = "1"; ME.class = "ROGUE"; YippSetupDB.classes = {}""")
 ui = YS.ScanUI(YS)
 report(ui.cvars.nameplateShowSelf is None, "the Personal Resource Display's switch is not in the account's interface")
-YS.ClassUINoted()
-report(YS.FollowClassUI() is False and YS.ClassUI() is None, "a character that changed nothing saves nothing for its class")
 lua.execute('CVARS.nameplateShowSelf = "0"')
-report(YS.FollowClassUI() is True and YS.ClassUI().nameplateShowSelf == "0", "turned off on a rogue: saved for rogues")
+report(YS.ClassUI() is None and lua.eval("YR_SETUP.FollowClassUI") is None,
+       "turned off on a rogue: not saved for rogues by itself (Save interface does it)")
 lua.execute('CVARS.nameplateShowSelf = "1"')
 YS.SaveClassUI()
 report(YS.ClassUI().nameplateShowSelf == "1", "Save interface saves the class's switch as this character has it")
 lua.execute('ME.class = "PALADIN"; CVARS.nameplateShowSelf = "0"')
-YS.ClassUINoted()
 YS.ApplyUI(YS, lua.eval('{ cvars = { nameplateShowSelf = "1" }, bars = {} }'), YS.Options(YS))
 report(g.CVARS.nameplateShowSelf == "0", "a paladin doesn't get the rogues' switch (nor one from an account save)")
 lua.execute('ME.class = "ROGUE" YippSetupCharDB.classUI = nil')         # (a new character: its own table)
@@ -1688,7 +1605,6 @@ report(g.CVARS.nameplateShowSelf == "1", "a new rogue gets it on with Apply inte
 lua.execute('CVARS.nameplateShowSelf = "0"')
 YS.ApplyUI(YS, lua.eval('{ cvars = {}, bars = {} }'), YS.Options(YS))
 report(g.CVARS.nameplateShowSelf == "0", "and turned off on that rogue: an interface put on again leaves it off")
-report(YS.FollowClassUI() is False, "being put on is not a change by the player")
 lua.execute("YippSetupDB.classes, ME.class, CVARS.nameplateShowSelf = KEPT_CLASSES, KEPT_CLASS, nil")
 
 # ---------------------------------------------------------------------------
@@ -1939,16 +1855,13 @@ said = " ".join(g.SAID.values())
 report(c.Sound_MasterVolume == "1" and "Graphics and sound: none saved" in said and "graphics and sound are not in it" in said and "key bindings" not in said.split("older Headstart:")[1],
        f"an interface saved before this: nothing set, and it says what to do - naming only what that one lacks ({said[-170:]})")
 
-# The automatic save holds off where the bars and the profile are known not to be the same thing (a
-# profile deleted under the character, an undo, a plan saved and not applied): the profile had no
-# other copy, and the bars were written over it four seconds later.
+# A hold (a profile deleted under the character, an undo, a plan saved and not applied) is said once, and Save bars
+# lifts it. (It held off the automatic save of the bars, gone since 2026-11-18.)
 same = lua.eval("function(a, b) return rawequal(a, b) end")
 lua.execute("YippSetupCharDB.applied = true YippSetupCharDB.hold = nil SAID = {}")
 YS.Scan(YS)
 before = YS.Profile(YS)
 YS.Hold("the profile it was on was deleted")
-YS.BarsStale()
-YS.RememberNow()
 report(g.YippSetupCharDB.hold == "the profile it was on was deleted" and same(YS.Profile(YS), before),
        "held: the bars are not saved over the profile by themselves")
 YS.Hold("again")
@@ -2129,8 +2042,7 @@ _t = g.YippSetupCharDB.lastSetup
 _said = any("/reload when it suits you" in str(v) for v in list(g.PRINTS.values()) + list(g.SAID.values()))
 report(not YS.Busy() and g.RELOADS == 0 and g.POPUP is None and _t is not None and _t.reload == "later" and _said,
        f"at a login, a reload needed: not asked, none made, the summary line says so (reloads {g.RELOADS}, popup {g.POPUP})")
-YS.RememberNow()
-report(g.SCANBARS == 0, f"the bars just put on are what the next look compares with: nothing read again ({g.SCANBARS})")
+report(lua.eval("YR_SETUP.RememberNow") is None and g.SCANBARS == 0, f"after a setup the bars aren't read back into the profile ({g.SCANBARS})")
 lua.execute("IN_CINEMATIC = false PRINTS = {}")
 YS.Debug(YS)
 report(any("left for you to make" in str(g.PRINTS[i]) and "ended at" in str(g.PRINTS[i]) for i in range(1, len(g.PRINTS) + 1)),
@@ -2165,27 +2077,7 @@ report(g.FILL is not None and g.PICKED[g.FILL] is None and g.BAR[g.FILL].id == 6
        f"fewer moves: the slot already right left as it is, one filled dropped onto, only the one left empty emptied"
        f" (kept {_b and _b.kept}, moves {_b and _b.moves})")
 lua.execute("PickupAction = KEPT_PICKUP IN_CINEMATIC = false")
-# AutoFeed filling its macro (a bag change) no longer has every button read again a few seconds later; a macro of yours
-# edited in place still does (it reads as changed by its text) - the owner's new character's debug, 2026-10-21: the bars
-# were read again after the setup.
-lua.execute("""BARSCANS = 0 KEPT_SB = YR_SETUP.ScanBars YR_SETUP.ScanBars = function(...) BARSCANS = BARSCANS + 1 return KEPT_SB(...) end
-    YippSetupCharDB.applied = YippSetupCharDB.applied or 1 YippSetupCharDB.hold = nil
-    KEPT_REMEMBER = YippSetupDB.remember YippSetupDB.remember = nil
-    AutoFeedCharDB = AutoFeedCharDB or {}
-    FEED, MINE = 141, 142
-    MACROS[FEED] = { "AutoFeed", 134400, "#showtooltip" } MACROS[MINE] = { "Mine", 134400, "/say hi" }
-    AutoFeedCharDB.owned = { AutoFeed = true }
-    BAR[170] = { kind = "macro", id = FEED } BAR[171] = { kind = "macro", id = MINE }""")
-YS.BarsNoted()
-lua.execute("MACROS[FEED][3] = '#showtooltip /use item:4540'")
-events._OnEvent(events, "UPDATE_MACROS")
-YS.RememberNow()
-_feed = g.BARSCANS
-lua.execute("MACROS[MINE][3] = '/say hello'")
-events._OnEvent(events, "UPDATE_MACROS")
-YS.RememberNow()
-report(_feed == 0 and g.BARSCANS == 1, f"AutoFeed filling its macro: no reading every button ({_feed}); yours edited: read ({g.BARSCANS})")
-lua.execute("YR_SETUP.ScanBars = KEPT_SB BAR[170], BAR[171] = nil, nil MACROS[FEED], MACROS[MINE] = nil, nil YippSetupDB.remember = KEPT_REMEMBER")
+# (A macro filled by AutoFeed or edited by you no longer has the bars read at all: nothing saves them by itself.)
 # A main's macro no class owns (an emote, /sit, /reload, /use of an item or a slot) is made as an account macro, once: the
 # next new character, of any class, finds it and makes none (the owner, 2026-10-21: "macros that aren't class specific
 # can be account macros"). One that casts, shows a spell by name, or commands a pet stays the character's own.

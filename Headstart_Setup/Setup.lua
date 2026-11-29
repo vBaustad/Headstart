@@ -134,11 +134,9 @@ end
 --   YippSetupDB.uis[name] = { ui, from, scanned }      the others
 --   YippSetupCharDB.iface = { name, seen, sig }        the one this character is on; seen: the save of
 --       it this character has (put on, or made here); sig: how this character's own screen read then
--- from: the character that saved it last. Every character on an interface saves into it when you
--- change something there (leaving Edit Mode, logging out; YippSetupDB.uiFollow, on unless turned off).
--- "Changed" is this character's screen reading differently from sig - not from the saved one, which
--- two characters never read quite alike. A character whose interface was saved somewhere else since
--- (seen is not the save's time) doesn't save over it: the window asks which of the two to keep.
+-- from: the character that saved it last. An interface is saved only by Save interface and put on only by Apply
+-- (the owner, 2026-11-18: "only save and apply when you press a button"). It used to save itself as you left Edit
+-- Mode or logged out, and put itself on at the next login of every other character on it ("Keep it up to date").
 local MAIN = "Main"
 local function Legacy()
     if YippSetupDB.ui == nil and not YippSetupDB.uiMoved then
@@ -226,17 +224,13 @@ end
 function YS:SharedUI() return (YS.UIRecord(YS.UIName())) end
 function YS.UISource() return (select(2, YS.UIRecord(YS.UIName()))) end
 function YS.UIScanned() return (select(3, YS.UIRecord(YS.UIName()))) end
-function YS.UIFollows() return not (YippSetupDB and YippSetupDB.uiFollow == false) end
 
 -- A few game settings are the class's, not the account's (YS.CLASS_CVARS, SetupUI.lua): whether the
 -- Personal Resource Display is on - a rogue wants its energy and combo points under the character, a
 -- paladin may not. Kept as YippSetupDB.classes[CLASS].cvars[name], beside the class's bars.
 --   * Save interface writes them all, as this character has them.
---   * One you change on a character of the class is saved when you leave Edit Mode or log out. Only
---     what changed since login (or since they were last put on): a new character's defaults never
---     overwrite what the class has.
 --   * Apply interface puts them on with the other game settings.
-local classAt           -- how they read on this character when last looked at
+--   (A change was saved by itself as you left Edit Mode or logged out, until 2026-11-18: only on a click now.)
 function YS.ScanClassUI()
     local out = {}
     for _, name in ipairs(YS.CLASS_CVARS or {}) do
@@ -252,27 +246,7 @@ function YS.ClassUI(class)
 end
 function YS.SaveClassUI()
     if not YippSetupDB then return end
-    classAt = YS.ScanClassUI()
-    ClassData(PlayerClass()).cvars = Copy(classAt)
-end
---- Noted as they are now (login, and after they were put on): the next change is counted from here.
-function YS.ClassUINoted() classAt = YS.ScanClassUI() end
---- What changed on this character since they were noted, saved for the class. Returns whether any did.
-function YS.FollowClassUI()
-    if not YippSetupDB then return false end
-    local now = YS.ScanClassUI()
-    local was, changed = classAt, false
-    classAt = now
-    if not (was and YS.UIFollows()) then return false end
-    for name, v in pairs(now) do
-        if was[name] ~= nil and was[name] ~= v then
-            local c = ClassData(PlayerClass())
-            c.cvars = c.cvars or {}
-            c.cvars[name] = v
-            changed = true
-        end
-    end
-    return changed
+    ClassData(PlayerClass()).cvars = YS.ScanClassUI()
 end
 
 -- How a screen reads, as one number: everything saved but the camera (it moves all the time).
@@ -330,60 +304,13 @@ function YS.UIBehind()
     return true, from, scanned
 end
 
---- This character's screen saved into its interface, quietly, when something on it changed - on the
---- character it was saved on, and no other. Returns whether it was. The first look after an interface was
---- put on only notes how the screen reads.
----   One writer (the owner, 2026-10-15): with every character on it saving its own changes, each login
----   on another was asked to take them, and taking them made that one's next change the one to ask
----   about - round and round. The others take its changes (YS.UICatchUp); Save interface on one of them
----   makes that one the writer instead (it asks first).
-function YS.FollowUI()
-    YS.FollowClassUI()
-    local c = Char()
-    if not (c and YS.UIOn() and YS.UIFollows()) or InCombatLockdown() then return false end
-    if YS.UIBehind() then return false end
-    if select(2, YS.UIRecord(c.iface.name)) ~= YS.PlayerKey() then return false end
-    -- just put on, and not looked at since: a reload usually comes first, and the screen as it is in
-    -- between is not what the player made (noted at the next login, UISettle)
-    if c.iface.fresh then return false end
-    local ok, ui = pcall(YS.ScanUI, YS)
-    if not ok or type(ui) ~= "table" then return false end
-    if YS.KeepUnapplied then ui = YS.KeepUnapplied(ui, (YS.UIRecord(c.iface.name))) end
-    local sig = Sig(ui)
-    if c.iface.sig == nil then c.iface.sig = sig return false end
-    if sig == c.iface.sig then return false end
-    local now = time()
-    UIPut(c.iface.name, ui, YS.PlayerKey(), now)
-    c.iface.seen, c.iface.sig = now, sig
-    return true
-end
-
--- An interface was put on this character: it is on that one now, at that save. How the screen reads
--- is noted once it has settled (a reload usually comes first).
-local function Settle()
-    local c = Char()
-    if not (c and c.iface and c.iface.seen ~= nil and (c.iface.fresh or c.iface.sig == nil)) or InCombatLockdown() then return end
-    if not YS.UIRecord(c.iface.name) then return end
-    -- Only the character the interface was saved on keeps a reading of its screen (YS.FollowUI: the one writer). On
-    -- any other the reading was never looked at, and taking it - every key binding, the Edit Mode layout as text,
-    -- the chat windows - was a hitch six seconds into a new character's first login.
-    if select(2, YS.UIRecord(c.iface.name)) ~= YS.PlayerKey() then
-        c.iface.fresh = nil
-        return
-    end
-    local ok, ui = pcall(YS.ScanUI, YS)
-    if not ok or type(ui) ~= "table" then return end
-    if YS.KeepUnapplied then ui = YS.KeepUnapplied(ui, (YS.UIRecord(c.iface.name))) end
-    c.iface.sig, c.iface.fresh = Sig(ui), nil
-end
-YS.UISettle = Settle
 function YS.UIApplied()
     local c = Char()
     if not c then return end
     local name = YS.UIName()
     local _, _, scanned = YS.UIRecord(name)
     if scanned == nil then return end
-    c.iface = { name = name, seen = scanned, fresh = true }
+    c.iface = { name = name, seen = scanned }
 end
 
 --- This character uses that interface from now on. Nothing is put on by it: Apply interface does that.
@@ -559,9 +486,6 @@ local function Run(job)
         local step = job.steps[job.i]
         if not step then
             busy = nil
-            -- the bars as just put on are what the next look compares with: a look a few seconds into play (the
-            -- buttons going on said "changed" sixty times) found nothing changed, and read nothing
-            if job.login and YS.BarsNoted then YS.BarsNoted() end
             -- a new character's: how long it took, kept for /ysetup debug (numbers from the game, should it stutter) -
             -- and when: from its start, its end, the loading screen going, and the game's own chat and keys coming
             if job.login and type(YippSetupCharDB) == "table" then
@@ -580,7 +504,6 @@ local function Run(job)
             if job.whenDone then job.whenDone() end
             if job.finish then job.finish() end
             if late.upgrade then late.upgrade = nil YS:Upgrade() end
-            if late.remember then late.remember = nil if YS.RememberNow then YS.RememberNow() end end
             for what, later in pairs(late) do
                 if type(later) == "function" then late[what] = nil later() end
             end
@@ -958,9 +881,8 @@ function YS:Scan()
     if busy then Print(YS.WAIT) return end          -- (half put on: not what the profile is)
     if YippSetupCharDB then YippSetupCharDB.hold = nil end          -- (said by hand: these bars are the profile)
     local n, kept = YS:ScanBars()
-    -- the bars are this class's; the interface is the account's, and only the character it comes from
-    -- changes it (saving a healer's bars used to make every new character's screen the healer's)
-    if not YS:SharedUI() then YS:SaveSharedUI() else YS.FollowUI() end
+    -- the bars only: the interface is saved by Save interface (it was saved along with the bars, the first time
+    -- or on the character it came from, until 2026-11-18 - only what you click is saved now)
     Print(("saved %s: %d spells, %d profession spells, %d macros and %d items%s. What goes onto a new character is"
         .. " chosen in Headstart, Character setup."):format(PlayerKey(), n.spell, n.prof, n.macro, n.item,
         kept > 0 and (", and kept %d spells from the saved layout for levels you haven't reached"):format(kept) or ""))
@@ -1637,12 +1559,8 @@ function YS:Apply(force, only, how)
         return
     end
     how = how or {}
-    -- What you changed on your bars a moment ago is the profile's before the profile is put on (a
-    -- button dragged out five seconds before you press Apply must not be what Apply takes away).
-    if not only and not how.sure and YS.RememberNow then
-        if YS.BarsStale then YS.BarsStale() end
-        YS.RememberNow()
-    end
+    -- (your bars were read into the profile here before it was put on, while bar changes were saved by themselves:
+    -- only Save bars saves them now - the owner, 2026-11-18)
     -- A character in play has things to lose: asked first, with what goes.
     if not only and not how.sure then
         local buttons, macros = YS:ApplyCost(force)
@@ -2360,95 +2278,9 @@ function YS:Toggle()
     if window:IsShown() then window:Hide() else window:Show() self:Refresh() end
 end
 
--- Automatic setup (YippSetupDB.autoSetup - off until turned on: it changes a character's bars, macros and
--- interface unasked): a new character's first login puts the class's saved bars and the saved interface on by
--- itself, as Apply both does, without the window (the owner, 2026-10-20: "a setting for automatic quick setup -
--- everything set up at once on a new character without pressing Apply; small checks that the layout and the class
--- profile exist"). First, and instead:
---   no bars saved for this class: nothing put on - the window opens, as without this (to plan bars, or put the
---   interface on alone);
---   no interface saved: the bars alone, and chat says so;
---   a fight: once it is over;
---   one that would take something off (more than a new character's own buttons, a macro of its own): asked first,
---   as Apply asks.
--- No reload is asked at the end: everything works without one, and the player reloads when it suits them (the game
--- blocks one an addon makes by itself). The summary line says so.
-local function AutoSetup(login)
-    login = login == true
-    local _, class = UnitClass("player")
-    local p = YS:Profile()
-    if not p then
-        Print(("automatic setup: no bars saved for %s yet - Plan bars here, or Save bars on a %s you have."):format(
-            tostring(class):lower(), tostring(class):lower()))
-        YS:Toggle()
-        return
-    end
-    if InCombatLockdown() then
-        C_Timer.After(5, AutoSetup)
-        return
-    end
-    local ui = YS:SharedUI()
-    local from = p.planned and "your plan" or tostring(p.from or "your main")
-    if not ui then
-        if YS:Apply(nil, nil, { barsOnly = true, login = login, done = function()
-            Print(("automatic setup: the %s bars and macros from %s put on. No interface is saved yet - Save interface on"
-                .. " your main to bring its keys, Edit Mode and settings too."):format(tostring(class):lower(), from))
-        end }) then
-            YippSetupCharDB.seen = CharacterID() or true
-        end
-        return
-    end
-    if YS:Apply(nil, nil, { login = login, done = function()
-        Print(("automatic setup: the %s bars and macros from %s, and the interface %s, put on."):format(
-            tostring(class):lower(), from, tostring(YS.UIName())))
-    end }) then
-        YippSetupCharDB.seen = CharacterID() or true
-        YippSetupCharDB.uiApplied = CharacterID() or true
-    end
-end
-YS.AutoSetup = AutoSetup
-
--- A new character logs in to the intro cinematic, which hides UIParent: wait until it's over.
--- "Seen" is kept per character GUID: a deleted character's saved variables survive, so a new
--- character with the same name would otherwise inherit it.
--- What a new character is due: "auto" (set up by itself), "window" (the window offered), or nil.
-local function Due()
-    local id = CharacterID()
-    if not id or YippSetupCharDB.seen == id or (window and window:IsShown()) then return nil end
-    -- for a new character: one already in play isn't offered a layout over its own (it's in Settings)
-    if (UnitLevel("player") or 1) > NEW_LEVEL then return nil end
-    if YippSetupDB.autoSetup == true and YippSetupCharDB.applied == nil then return "auto" end
-    return YS:Options().popup and "window" or nil
-end
-local function FirstTimeHere()
-    local due = Due()
-    if not due then return end
-    local auto = due == "auto"
-    if InCinematic() or not UIParent:IsShown() then
-        C_Timer.After(2, FirstTimeHere)
-        return
-    end
-    -- (a second after the intro: not in the same moment as the game and every addon finishing their login)
-    if auto then return C_Timer.After(1, AutoSetup) end
-    YS:Toggle()
-end
-
--- A character on an interface that was saved again on its own character since: the change put on here
--- too, at login, and said in chat. It asked, at every login of every other character, which was a
--- nuisance (the owner, 2026-10-15) - and "Keep it up to date" on is the answer already. Off, nothing
--- is put on by itself: Apply interface does it.
-local function ChangedElsewhere()
-    if not YS.UIFollows() or not YS.UIBehind() or (window and window:IsShown()) then return end
-    if InCombatLockdown() or InCinematic() or not UIParent:IsShown() then
-        C_Timer.After(5, ChangedElsewhere)
-        return
-    end
-    local _, by, at = YS.UIBehind()
-    Print(("interface %s was changed on %s, %s: put on here too (Keep it up to date, on Character setup's Interface tab)."):format(
-        YS.UIName(), tostring(by or "another character"), Ago(at)))
-    YS:ApplyInterface()
-end
-YS.UICatchUp = ChangedElsewhere
+-- (Automatic setup - a new character's first login putting the class's bars and the interface on by itself -, the
+-- window offered at a new character's first login, and the interface put on again at login when it was saved on
+-- another character were here: nothing goes on a character unless you press Apply, the owner, 2026-11-18.)
 
 -- The intro cinematic (or movie) a new character logs in to: cancelled at once while level 1, when
 -- Headstart's Skip intro cinematic is on (Cinematic.lua). It can start before we load, so the first login
@@ -2470,28 +2302,8 @@ local function SkipIntro()
 end
 YS.SkipIntro = SkipIntro
 
--- A new character comes out of the intro with the camera all the way in: once, at level 1, out to the
--- main's distance (from the saved layout), or a normal third-person distance without one.
-local function FirstZoom()
-    if UnitLevel("player") > 1 or not YippSetupDB or not YS:Options().camera or YippSetupCharDB.zoomed then return end
-    if InCinematic and InCinematic() then return end        -- after it ends (CINEMATIC_STOP)
-    YippSetupCharDB.zoomed = true
-    local p = YS:Profile()
-    local ui = YS:SharedUI()
-    C_Timer.After(1, function() YS.ApplyCamera(ui and ui.camera or 15) end)
-end
-YS.FirstZoom = FirstZoom
-
--- A layout copied before Edit Mode, bars and settings were saved has no ui part. Logging in on the
--- character it was copied from fills it in, so the bars aren't copied again just for that.
-local function FillInUI()
-    local p = YS:Profile()
-    if p and not YS:SharedUI() and p.from == PlayerKey() then
-        YS:SaveSharedUI()
-        YS:Refresh()
-        Print("saved this character's Edit Mode layout, chat, action bars and game settings as the account's interface.")
-    end
-end
+-- (A new character's camera set to the main's distance as it came out of the intro, and the interface saved by itself
+-- on the character its bars were copied from, were here until 2026-11-18: no game setting changes unless you Apply.)
 
 --------------------------------------------------------------------------------
 -- Slash command and events
@@ -2574,9 +2386,8 @@ f:RegisterEvent("PLAYER_ENTERING_WORLD")
 f:RegisterEvent("SPELLS_CHANGED")        -- a spell learned (it also fires for much else, in bursts)
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")       -- the other of your two specs (Layouts.lua)
-f:RegisterEvent("ACTIONBAR_SLOT_CHANGED")            -- a button changed: the profile remembers (below)
-f:RegisterEvent("PLAYER_LEAVING_WORLD")              -- logging out: the account's interface follows (YS.FollowUI)
-f:RegisterEvent("UPDATE_MACROS")                     -- a macro edited: what a button holds reads the same, and isn't
+-- (a button changed, a macro edited and logging out were listened for too: your bars were saved into the profile
+-- and the interface into its save by themselves - until 2026-11-18, only Save does that now)
 -- what the game has put on of its own at this login (the steps that wait for it: YS.Ready, above)
 local watch = CreateFrame("Frame")
 for _, e in ipairs({ "LOADING_SCREEN_DISABLED", "UPDATE_CHAT_WINDOWS", "UPDATE_BINDINGS" }) do watch:RegisterEvent(e) end
@@ -2588,77 +2399,8 @@ watch:SetScript("OnEvent", function(self, event)
 end)
 YS.loginWatch = watch           -- (for the tests)
 
--- A profile is your bars as you have them, not as they once were saved: a spell you drag somewhere
--- else while levelling, a potion you put on a button, is in the profile a few seconds later - so it
--- is there when you come back from another profile, and on your next character of the class. Only on
--- a character that is on the profile (set up from it, or the one it was made on), never in a fight,
--- and once for however many buttons changed (a login changes a hundred). The spells planned for
--- levels you haven't reached keep their buttons (YS:ScanBars). Account option "remember" (on unless
--- turned off).
-local rememberSoon, rememberLate = false, false
-function YS.Remembers() return not (YippSetupDB and YippSetupDB.remember == false) end
--- The game says "a button changed" for much that changes nothing we keep: a macro that shows another
--- spell for your target, a button going grey. What each button holds (its kind and what of) is noted,
--- and the bars are read - every button, with its spell's and its macro's details - only when that is
--- no longer so for one of them. The first look has nothing to compare with, and reads.
-local held, heldAny = {}, false
-local ButtonsChanged
---- The bars as they are now noted as seen (a setup just put them on): the next look reads them only if they change.
-function YS.BarsNoted() if ButtonsChanged then ButtonsChanged() end end
-function ButtonsChanged()
-    local changed = not heldAny
-    heldAny = true
-    for slot = 1, MAX_SLOT do
-        local kind, id
-        if HasAction(slot) then kind, id = GetActionInfo(slot) end
-        -- a macro by its name: the number the game gives for one is on some clients the spell it shows
-        -- now, which changes with your target - and by its text, so a macro edited in place reads as changed. Not
-        -- the text of one of AutoFeed's: AutoFeed fills those as your bags change, and each fill had every button
-        -- read again a few seconds later (UPDATE_MACROS forgot them all) - the first, seconds into a new character.
-        if kind == "macro" then
-            local name = GetActionText(slot)
-            id = name
-            if name and not AutoFeedOwned()[name] then
-                local index = GetMacroIndexByName and GetMacroIndexByName(name)
-                local body = index and index > 0 and select(3, GetMacroInfo(index))
-                if body then id = name .. "\n" .. body end
-            end
-        end
-        local now = kind and (tostring(kind) .. ":" .. tostring(id)) or false
-        if held[slot] ~= now then
-            held[slot] = now
-            changed = true
-        end
-    end
-    return changed
-end
---- What the buttons held is forgotten: the next look reads the bars whatever they read like.
-function YS.BarsStale() heldAny = false end
-local function Remember()
-    rememberSoon = false
-    if YS.Busy("remember") then return end          -- (a job putting bars on: once it is done)
-    if not (YippSetupCharDB and YippSetupCharDB.applied and YS.Remembers() and YS:Profile()) then return end
-    if YippSetupCharDB.hold then return end             -- (YS.Hold)
-    if InCombatLockdown() then
-        rememberLate = true         -- looked at again when the fight ends (its own flag: `waiting` sets
-        return                      -- the whole pass that places new spells going, after every fight)
-    end
-    if GetCursorInfo and GetCursorInfo() then return end        -- mid-drag: the drop changes a button again
-    if not ButtonsChanged() then return end
-    local t0 = Clock()
-    YS:ScanBars()
-    if not YS.readNoted and type(YippSetupCharDB) == "table" then
-        YS.readNoted = true
-        YippSetupCharDB.lastRead = { at = math.floor((Now() - loadingSince) * 10 + 0.5) / 10, ms = math.floor(Clock() - t0 + 0.5) }
-    end
-    YippSetupCharDB.layout = Copy(YS:Profile().slots)           -- where spells learned later go, too
-end
-YS.RememberNow = Remember
-local function RememberSoon()
-    if rememberSoon or not (YippSetupCharDB and YippSetupCharDB.applied and YS.Remembers()) then return end
-    rememberSoon = true
-    C_Timer.After(4, Remember)
-end
+-- (A profile followed your bars: a button you changed was saved into it a few seconds later. Taken out
+-- 2026-11-18 - "no saving by itself", the owner: Save bars saves them, nothing else does.)
 local upgradeSoon = false
 local function UpgradeSoon()
     -- a character never set up has nothing to keep up: nothing is set going (this is every spell change)
@@ -2681,36 +2423,17 @@ f:SetScript("OnEvent", function(self, event, arg1, arg2)
             if c.guid and c.guid ~= id then
                 for k in pairs(c) do c[k] = nil end
                 Print("a new character under an old one's name: what was kept for the old one (set up, its bars to undo to) is let go.")
-                if UnitLevel("player") == 1 then YS.earlyLater = true end
             end
             c.guid = id
         end
-        if YS.earlyLater and UnitLevel("player") == 1 and YS.EarlyBars then YS.EarlyBars() end
-        YS.earlyLater = nil
-        -- set up by itself: now, under the login's loading screen (FirstTimeHere began it a few seconds after the
-        -- intro, by when the player was moving and saw it go on)
-        if Due() == "auto" and not InCombatLockdown() then AutoSetup(true) end
+        -- (nothing goes on by itself at a login: no bars, interface, camera or window - the owner, 2026-11-18)
         SkipIntro()
-        YS.ClassUINoted()
-        C_Timer.After(0.5, FirstZoom)
-        C_Timer.After(2, FirstTimeHere)
-        C_Timer.After(3, FillInUI)
-        C_Timer.After(4, ChangedElsewhere)
-        C_Timer.After(6, YS.UISettle)
     elseif event == "ACTIVE_TALENT_GROUP_CHANGED" then
         if YS.OnSpecChanged then YS.OnSpecChanged(arg1, arg2) end
-    elseif event == "ACTIONBAR_SLOT_CHANGED" then
-        RememberSoon()
-    elseif event == "UPDATE_MACROS" then
-        RememberSoon()          -- (a macro edited in place reads as changed by its text: ButtonsChanged)
-    elseif event == "PLAYER_LEAVING_WORLD" then
-        YS.FollowUI()
     elseif event == "SPELLS_CHANGED" or (event == "PLAYER_REGEN_ENABLED" and waiting) then
+        -- a spell learned: onto its planned button, only where that is empty and was never emptied by you, or still
+        -- holds Headstart's own placeholder or rank (YS:Upgrade) - a button you changed is never touched
         UpgradeSoon()
-        if event == "PLAYER_REGEN_ENABLED" then RememberSoon() end
-    elseif event == "PLAYER_REGEN_ENABLED" and rememberLate then
-        rememberLate = false
-        RememberSoon()
     end
 end)
 
@@ -2764,27 +2487,15 @@ function YS.RenameSpellMacros()
     return done
 end
 
-function YS.Start(fresh)
+function YS.Start()
     YS.RepairLayouts()
-    -- leaving Edit Mode: what you changed there is the account's interface, on the character it comes from
-    local registry = _G.EventRegistry
-    if type(registry) == "table" and registry.RegisterCallback then
-        registry:RegisterCallback("EditMode.Exit", function() if not YR.SetupOn or YR.SetupOn() then YS.FollowUI() end end, YS)
-    end
+    -- (leaving Edit Mode saved the interface, and a new character got the main's bars at its first login, until
+    -- 2026-11-18: both only on a click now)
     if YippSetupCharDB and YippSetupCharDB.applied then
         C_Timer.After(4, function()
             YS.RenameSpellMacros()
             YS.PlaceholderIcons()
         end)
-    end
-    -- a new character: the main's action bars now, so Blizzard shows them while logging in
-    -- (level 1 and nothing else: should the game not know the level this early and say 0, that must
-    -- not read as "new" on a character's first login with Headstart - it is looked at again at the login)
-    local level = UnitLevel("player") or 0
-    if fresh and level == 1 and YS.EarlyBars then
-        YS.EarlyBars()
-    elseif fresh and level == 0 then
-        YS.earlyLater = true
     end
 end
 
@@ -2792,7 +2503,4 @@ end
 local intro = CreateFrame("Frame")
 intro:RegisterEvent("CINEMATIC_START")
 intro:RegisterEvent("PLAY_MOVIE")
-intro:RegisterEvent("CINEMATIC_STOP")
-intro:SetScript("OnEvent", function(_, event)
-    if event == "CINEMATIC_STOP" then C_Timer.After(0.5, FirstZoom) else C_Timer.After(0, SkipIntro) end
-end)
+intro:SetScript("OnEvent", function() C_Timer.After(0, SkipIntro) end)

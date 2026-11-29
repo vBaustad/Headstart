@@ -1,11 +1,8 @@
--- The Headstart window. Opened from the minimap button or /yroute. Four tabs at the top - QoL, Interface,
--- Levelling and Character setup - each with its own menu down the left:
+-- The Headstart window. Opened from the minimap button or /yroute. Three tabs at the top - QoL, Interface and
+-- Character setup - each with its own menu down the left. (A fourth, Routes - Next route, All routes, This run and
+-- the route settings - was taken out on 2026-11-18 with the routes themselves: the owner, "fjern routes".)
 --
---   Levelling  Next route and All routes (with a routes addon installed: Headstart_Routes), This run (what this
---              character did, in order: the log), and Settings at the foot of the menu. Building routes - the route
---              editor, Save as route, Add to route, Share and Import a route - was taken out on 2026-10-29 (the owner:
---              "jeg bruker den ikke"); the routes are written as text, outside the game.
---   QoL        the settings pages for what Headstart does for you (Find a setting at the top), Instances among them.
+--   QoL        the settings pages for what Headstart does for you (Find a setting at the top).
 --   Interface  the settings pages for what it puts on your screen and does to Blizzard's: the same menu, its
 --              own pages (CATEGORIES: each page's tab).
 --
@@ -20,164 +17,20 @@ local W, H, HEAD = 980, 600, 48
 -- Every tab's menu is as wide (Levelling's was 180, QoL's 190: the edge moved as you changed tabs); a page is what
 -- is left beside it, under a heading.
 local NAV_W, TITLE_H = 190, 66
-local SIDE = NAV_W
-local PW, PH = W - SIDE, H - HEAD          -- a Levelling page: what is left beside its menu
+local PW, PH = W - NAV_W, H - HEAD         -- a page: what is left beside its menu
 local CW, CH = W - NAV_W, PH - TITLE_H
-local LIST_W, ROW = 370, 24
 local win, pages, current
 local ui = {}
 -- What the tour (Welcome.lua) points at, by name: parts of this window, kept as they are made.
 local tourAt = {}
---- A part of the window for the tour to point at ("search", "menu:general", "automation", "qol", "setup",
---- "levelling", "arrange"), or nil while it isn't made.
+--- A part of the window for the tour to point at ("search", "menu:general", "qol", "setup", "interface",
+--- "arrange"), or nil while it isn't made.
 function YR.TourTarget(name) return tourAt[name] end
-
-StaticPopupDialogs["HEADSTART_DELETE_LOG"] = {
-    text = "Headstart: delete the run log of %s? This can't be undone.",
-    button1 = "Delete",
-    button2 = "Cancel",
-    OnAccept = function(_, key) if YR.DeleteLog(key) then YR.Print("deleted the run log of " .. key .. ".") end YR:RefreshWindow() end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-}
 
 local CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
 local CLASS_NAME = { WARRIOR = "Warrior", PALADIN = "Paladin", HUNTER = "Hunter", ROGUE = "Rogue", PRIEST = "Priest",
     SHAMAN = "Shaman", MAGE = "Mage", WARLOCK = "Warlock", DRUID = "Druid" }
 local ZEBRA = S.C.stripe
-
--- ---------------------------------------------------------------------------
--- A scrolling list of fixed rows. build(row) makes a row's parts once; fill(row, index) fills it. quiet: the row
--- picked is raised, without the accent and its bar (This run: the accent is for switches and the tab you are on).
--- ---------------------------------------------------------------------------
-local function List(parent, width, count, rowH, fill, total, build, quiet)
-    local l = CreateFrame("Frame", nil, parent)
-    l:SetSize(width, rowH * count)
-    l.rows, l.offset = {}, 0
-    for i = 1, count do
-        local r = CreateFrame("Button", nil, l)
-        r:SetSize(width - 8, rowH)
-        r:SetPoint("TOPLEFT", 0, -(i - 1) * rowH)
-        r.bg = S.Fill(r, { 0, 0, 0, 0 })
-        r.bar = r:CreateTexture(nil, "ARTWORK")
-        r.bar:SetPoint("TOPLEFT") r.bar:SetPoint("BOTTOMLEFT") r.bar:SetWidth(2)
-        S.Set(r.bar, S.C.accent)
-        r.bar:Hide()
-        r:SetScript("OnEnter", function(self) if not self.selected then self.bg:SetColorTexture(unpack(S.C.hover)) end end)
-        r:SetScript("OnLeave", function(self) if not self.selected then self.bg:SetColorTexture(0, 0, 0, 0) end end)
-        function r:Select(on)
-            self.selected = on
-            if on then self.bg:SetColorTexture(unpack(quiet and S.C.raised or S.C.accentD))
-            elseif self:IsMouseOver() then self.bg:SetColorTexture(unpack(S.C.hover))      -- drawn again under the mouse: still lit
-            else self.bg:SetColorTexture(0, 0, 0, 0) end
-            self.bar:SetShown(on and not quiet)
-            self:Tools(on or self:IsMouseOver())
-        end
-        -- buttons made with r:Tool() show only while the row is hovered or selected
-        r.tools = {}
-        function r:Tools(on) for _, t in ipairs(self.tools) do t:SetShown(on) end end
-        function r:Tool(icon, onClick, tip, color)
-            local t = S.IconButton(self, icon, onClick, tip, color, 20)
-            t:HookScript("OnLeave", function() if not self.selected and not self:IsMouseOver() then self:Tools(false) end end)
-            t:Hide()
-            self.tools[#self.tools + 1] = t
-            return t
-        end
-        r:HookScript("OnEnter", function(self) self:Tools(true) end)
-        r:HookScript("OnLeave", function(self) if not self.selected and not self:IsMouseOver() then self:Tools(false) end end)
-        build(r)
-        l.rows[i] = r
-    end
-    l.scroll = l:CreateTexture(nil, "OVERLAY")
-    l.scroll:SetColorTexture(1, 1, 1, 0.16)
-    l.scroll:SetWidth(3)
-    function l:Refresh()
-        local n = total()
-        self.offset = math.max(0, math.min(self.offset, n - count))
-        for i, r in ipairs(self.rows) do
-            local index = self.offset + i
-            if index <= n then r:Show() fill(r, index) else r:Hide() end
-        end
-        local h = rowH * count
-        if n > count then
-            self.scroll:Show()
-            self.scroll:SetHeight(math.max(20, h * count / n))
-            self.scroll:ClearAllPoints()
-            self.scroll:SetPoint("TOPRIGHT", 0, -(h - self.scroll:GetHeight()) * self.offset / (n - count))
-        else
-            self.scroll:Hide()
-        end
-    end
-    function l:ShowIndex(index)
-        if index and (index <= self.offset or index > self.offset + count) then
-            self.offset = math.max(0, index - math.floor(count / 2))
-        end
-    end
-    l:EnableMouseWheel(true)
-    l:SetScript("OnMouseWheel", function(self, delta) self.offset = self.offset - delta * 3 self:Refresh() end)
-    return l
-end
-
--- ---------------------------------------------------------------------------
--- A Levelling page's heading, as a QoL page's (PageHead): its icon, its name and what it is for, over a rule. A page
--- under another has the way back before its name. head.right is where a page puts what it shows at the top right (the
--- middle of its right edge).
--- ---------------------------------------------------------------------------
-local function LevelHead(page)
-    local h = {}
-    local frame = CreateFrame("Frame", nil, page)
-    frame:SetSize(42, 42)
-    frame:SetPoint("TOPLEFT", 20, -11)
-    S.Border(frame, S.C.lineHi)
-    h.icon = frame:CreateTexture(nil, "ARTWORK")
-    h.icon:SetPoint("TOPLEFT", 1, -1)
-    h.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-    h.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    h.back = CreateFrame("Button", nil, page)
-    h.back:SetHeight(20)
-    h.back:SetPoint("TOPLEFT", frame, "TOPRIGHT", 12, 0)
-    h.back.text = S.Text(h.back, 15, S.C.sub)
-    h.back.text:SetPoint("LEFT")
-    h.back:SetScript("OnEnter", function(self) self.text:SetTextColor(unpack(S.C.text)) end)
-    h.back:SetScript("OnLeave", function(self) self.text:SetTextColor(unpack(S.C.sub)) end)
-    h.back:Hide()
-    h.slash = S.Text(page, 15, S.C.muted)
-    h.slash:SetPoint("LEFT", h.back, "RIGHT", 6, 0)
-    h.slash:SetText("/")
-    h.slash:Hide()
-    h.title = S.Text(page, 17)
-    h.desc = S.Text(page, 12, S.C.muted)
-    h.desc:SetPoint("TOPLEFT", frame, "TOPRIGHT", 12, -26)
-    h.desc:SetJustifyH("LEFT")
-    h.right = CreateFrame("Frame", nil, page)
-    h.right:SetSize(1, 1)
-    h.right:SetPoint("RIGHT", page, "TOPRIGHT", -24, -31)
-    local strip = page:CreateTexture(nil, "BORDER")
-    strip:SetPoint("TOPLEFT", 16, -TITLE_H + 4)
-    strip:SetPoint("TOPRIGHT", -16, -TITLE_H + 4)
-    S.Hair(strip, "h")
-    S.Set(strip, S.C.line)
-    --- o: icon, title, desc, back ({ its name, what it does }), right (how wide what stands at the top right is)
-    function h:Set(o)
-        self.icon:SetTexture(o.icon)
-        self.title:SetText(o.title or "")
-        self.title:ClearAllPoints()
-        self.back:SetShown(o.back ~= nil)
-        self.slash:SetShown(o.back ~= nil)
-        if o.back then
-            self.back.text:SetText(o.back[1])
-            self.back:SetWidth(self.back.text:GetStringWidth() + 2)
-            self.back:SetScript("OnClick", o.back[2])
-            self.title:SetPoint("LEFT", self.slash, "RIGHT", 6, 0)
-        else
-            self.title:SetPoint("TOPLEFT", frame, "TOPRIGHT", 12, -2)
-        end
-        self.desc:SetText(o.desc or "")
-        self.desc:SetPoint("RIGHT", page, "RIGHT", -24 - (o.right or 0), 0)
-    end
-    return h
-end
 
 -- A rounded panel (the settings list's look): the card's colour, a line round it, and a soft shadow under it when
 -- it stands out from the page.
@@ -186,301 +39,6 @@ local function Panel(f, shadow, color)
     S.Rounded(f, "BORDER", "roundline"):SetVertexColor(unpack(S.C.line))
     if shadow then S.Shadow(f, 14, 3, 0.5) end
     return f
-end
-
--- Two choices side by side in one rounded track, the one picked raised (All routes: this character's or every race's).
---   get() is true for the first; set(first) picks.
-local function Segmented(parent, first, second, get, set)
-    local f = CreateFrame("Frame", nil, parent)
-    f:SetHeight(28)
-    S.Rounded(f, "BACKGROUND", "round"):SetVertexColor(unpack(S.C.field))
-    S.Rounded(f, "BORDER", "roundline"):SetVertexColor(unpack(S.C.line))
-    local function Part(label, value)
-        local p = CreateFrame("Button", nil, f)
-        p:SetHeight(22)
-        p.fill = S.Rounded(p, "BACKGROUND", "round")
-        p.text = S.Text(p, 13, S.C.sub)
-        p.text:SetPoint("CENTER")
-        p:SetScript("OnClick", function() set(value) end)
-        p:SetScript("OnEnter", function(self) self.text:SetTextColor(unpack(S.C.text)) end)
-        p:SetScript("OnLeave", function() f:Refresh() end)
-        function p:SetLabel(t)
-            self.text:SetText(t)
-            self:SetWidth(math.floor(self.text:GetStringWidth() + 24))
-        end
-        p:SetLabel(label)
-        return p
-    end
-    f.first, f.second = Part(first, true), Part(second, false)
-    f.first:SetPoint("LEFT", 3, 0)
-    f.second:SetPoint("LEFT", f.first, "RIGHT", 0, 0)
-    function f:Refresh()
-        local on = get() and true or false
-        for _, p in ipairs({ self.first, self.second }) do
-            local picked = (p == self.first) == on
-            p.fill:SetVertexColor(unpack(picked and S.C.raised or { 0, 0, 0, 0 }))
-            p.text:SetTextColor(unpack(picked and S.C.text or S.C.muted))
-        end
-        self:SetWidth(self.first:GetWidth() + self.second:GetWidth() + 6)
-    end
-    f:Refresh()
-    return f
-end
-
--- Seconds as "2 h 12 m" (under an hour "12 m").
-local function Clock(sec)
-    sec = math.floor(sec or 0)
-    local h, m = math.floor(sec / 3600), math.floor(sec / 60) % 60
-    return h > 0 and ("%d h %02d m"):format(h, m) or ("%d m"):format(m)
-end
-
--- A little round light (green: running), with words after it, at a point.
-local function StateLight(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(10, 20)
-    f.dot = f:CreateTexture(nil, "ARTWORK")
-    f.dot:SetSize(7, 7)
-    f.dot:SetPoint("LEFT")
-    S.ArtTexture(f.dot, "dot")
-    f.text = S.Text(f, 13, S.C.sub)
-    f.text:SetPoint("LEFT", f.dot, "RIGHT", 7, 0)
-    function f:Set(text, color)
-        self.text:SetText(text)
-        self.dot:SetVertexColor(unpack(color or S.C.muted))
-        self:SetWidth(14 + self.text:GetStringWidth())
-    end
-    return f
-end
-
--- ---------------------------------------------------------------------------
--- This run
--- ---------------------------------------------------------------------------
-local run = {}
-local ACTION_ICON = { accept = "Interface\\GossipFrame\\AvailableQuestIcon", turnin = "Interface\\GossipFrame\\ActiveQuestIcon",
-    complete = "Interface\\Icons\\INV_Sword_04", buy = "Interface\\Icons\\INV_Misc_Bag_08",
-    learn = "Interface\\Icons\\INV_Misc_Book_11", hearth = "Interface\\Icons\\INV_Misc_Rune_01",
-    death = "Interface\\Icons\\Ability_Rogue_FeignDeath", level = "Interface\\Icons\\INV_Misc_PocketWatch_01" }
-
--- The details of one logged action, for the panel beside the list: for a quest its whole story
--- (taken, done, handed in: when, where, from whom, what it gave), else what the log knows.
-local DETAIL_W = 258
-local KIND_NAME = { accept = "Took a quest", complete = "Finished a quest's objectives", turnin = "Handed in a quest",
-    level = "Level up", death = "Died", buy = "Bought", learn = "Learned", hearth = "Hearthstone", sell = "Sold",
-    loot = "Looted" }
-
-local function Where(e)
-    local map = e[6]
-    local info = map and map ~= 0 and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
-    if not map or map == 0 then return "-" end
-    return ("%s  %.1f, %.1f"):format(info and info.name or ("map " .. map), e[7] or 0, e[8] or 0)
-end
-
--- 1234 copper as "12s 34c"
-local function Coins(c)
-    local g, sv, cu = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
-    return ((g > 0 and g .. "g " or "") .. ((g > 0 or sv > 0) and sv .. "s " or "") .. cu .. "c")
-end
-
-local function Since(r, t)
-    local start = r and r.started
-    if not start then return "" end
-    local d = t - start
-    return ("  (%d:%02d into the run)"):format(math.floor(d / 60), d % 60)
-end
-
-local function Details(a)
-    local e = a.e
-    local r = YippRouteDB.runs and YippRouteDB.runs[YR.CharKey()]
-    local GREY, WHITE, GOLD = "|cff8a8f99", "|cffeef0f5", "|cffffcc4d"
-    local lines = {}
-    local function Line(label, value) lines[#lines + 1] = GREY .. label .. "|r  " .. WHITE .. value .. "|r" end
-    local link, linkWhat
-    local q = e[3]
-    if (e[2] == "accept" or e[2] == "complete" or e[2] == "turnin") and q and q ~= 0 then
-        local acc, done, tin
-        for _, x in ipairs(r and r.ev or {}) do
-            if x[3] == q then
-                if x[2] == "accept" then acc = x elseif x[2] == "complete" then done = done or x
-                elseif x[2] == "turnin" then tin = x end
-            end
-        end
-        local title = (acc and acc.title) or (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(q)) or "Quest"
-        lines[1] = GOLD .. title .. "|r"
-        Line("Quest ID", tostring(q))
-        if acc then
-            Line("Taken", date("%H:%M:%S", acc[1]) .. Since(r, acc[1]) .. " at level " .. acc[4])
-            if acc.npc then Line("From", acc.npc) end
-            Line("Where", Where(acc))
-            if acc.obj then Line("Objectives", tostring(acc.obj)) end
-        end
-        if done then
-            Line("Done", date("%H:%M:%S", done[1]) .. (acc and ("  (%d:%02d after taking it)"):format(
-                math.floor((done[1] - acc[1]) / 60), (done[1] - acc[1]) % 60) or ""))
-            Line("Where", Where(done))
-        end
-        if tin then
-            Line("Handed in", date("%H:%M:%S", tin[1]) .. Since(r, tin[1]))
-            if tin.npc then Line("To", tin.npc) end
-            Line("Reward", ("%d XP%s"):format(tin.xp or 0, (tin.money or 0) > 0 and ("  " .. Coins(tin.money)) or ""))
-        elseif not done then
-            Line("Status", "not handed in yet")
-        end
-        link, linkWhat = "https://www.wowhead.com/forever/quest=" .. q, "quest"
-    else
-        lines[1] = GOLD .. a.label .. "|r"
-        Line("What", KIND_NAME[e[2]] or e[2])
-        Line("When", date("%H:%M:%S", e[1]) .. Since(r, e[1]))
-        Line("Level", tostring(e[4]))
-        Line("Where", Where(e))
-        if e.npc then Line("NPC", e.npc) end
-        if e.count then Line("Count", tostring(e.count)) end
-        if e.to then Line("New level", tostring(e.to)) end
-        if e.item then link, linkWhat = "https://www.wowhead.com/forever/item=" .. e.item, "item" end
-        if e.spell then link, linkWhat = "https://www.wowhead.com/forever/spell=" .. e.spell, "spell" end
-    end
-    return table.concat(lines, "\n"), link, linkWhat
-end
-
-local function ShowDetails()
-    local a = run.sel and run.actions and run.actions[run.sel]
-    if not a then
-        run.detail:SetText("|cff8a8f99Click an action to see its details.|r")
-        run.link:Hide() run.linkLabel:Hide()
-        return
-    end
-    local text, link, what = Details(a)
-    run.detail:SetText(text)
-    run.link:SetShown(link ~= nil)
-    run.linkLabel:SetShown(link ~= nil)
-    if link then
-        run.linkLabel:SetText("This " .. what .. " on Wowhead (click, then Ctrl+C):")
-        run.link:SetValue(link)
-    end
-end
-
-local function BuildRun(page)
-    run.head = LevelHead(page)
-    run.head:Set({ icon = 134376, title = "This run", desc = "What this character did, in order: every quest, level, death and stop, to look back on.",
-        right = 190 })
-    run.state = StateLight(page)
-    run.state:SetPoint("RIGHT", run.head.right, "RIGHT", 0, 0)
-
-    -- recording: the switch, and stopping the run (its clock and its log) here
-    local top = -(TITLE_H + 12)
-    local strip = CreateFrame("Frame", nil, page)
-    strip:SetPoint("TOPLEFT", 16, top)
-    strip:SetPoint("TOPRIGHT", -24, top)
-    strip:SetHeight(54)
-    Panel(strip, true)
-    local name = S.Text(strip, 14)
-    name:SetPoint("TOPLEFT", 16, -11)
-    name:SetText("Record this run")
-    run.name = name
-    local note = S.Text(strip, 12, S.C.muted)
-    note:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -4)
-    note:SetText("Every quest, trainer, vendor, flight and death, as you play.")
-    run.record = S.Switch(strip, function() return YR.Option("logging") end, function(on) YR:SetLogging(on) YR:RefreshWindow() end)
-    run.record:SetPoint("RIGHT", -16, 0)
-    -- Stop run: the splits clock and the log end here, so a run finished (or abandoned) is timed to
-    -- that moment. A run with a mistake in it can be kept out of "vs best".
-    run.stop = S.Button(strip, "Stop this run", function()
-        if YR:RunStopped() then YR:ResumeRun() else YR:StopRun() end
-        YR:RefreshWindow()
-    end, "ghost", 124)
-    run.stop:SetTextColour(S.C.sub)
-    run.stop:SetPoint("RIGHT", run.record, "LEFT", -12, 0)
-
-    -- what it did, and the one picked in full beside it
-    local listTop = top - 54 - 12
-    local h = PH + listTop - 58
-    local listW = PW - 16 - 24 - DETAIL_W - 12
-    local frame = CreateFrame("Frame", nil, page)
-    frame:SetPoint("TOPLEFT", 16, listTop)
-    frame:SetSize(listW, h)
-    Panel(frame)
-    run.list = List(frame, listW - 6, math.floor((h - 8) / 30), 30, function(r, i)
-        local a = run.actions[i]
-        r.action, r.index = a, i
-        r:Select(run.sel == i)
-        r.icon:SetTexture(ACTION_ICON[a.e[2]])
-        r.label:SetText(a.label)
-        r.label:SetTextColor(unpack(run.sel == i and S.C.text or S.C.sub))
-        r.when:SetText(date("%H:%M", a.e[1]))
-    end, function() return run.actions and #run.actions or 0 end, function(r)
-        r.when = S.Text(r, 12, S.C.muted)
-        r.when:SetPoint("LEFT", 10, 0)
-        r.icon = r:CreateTexture(nil, "ARTWORK")
-        r.icon:SetSize(16, 16)
-        r.icon:SetPoint("LEFT", 50, 0)
-        r.label = S.Text(r, 13, S.C.sub)
-        r.label:SetPoint("LEFT", 74, 0)
-        r.label:SetPoint("RIGHT", -118, 0)
-        r:SetScript("OnClick", function(self)
-            run.sel = self.index
-            run.list:Refresh()
-            ShowDetails()
-        end)
-    end, true)
-    run.list:SetPoint("TOPLEFT", 4, -4)
-    local panel = CreateFrame("Frame", nil, page)
-    panel:SetPoint("TOPLEFT", frame, "TOPRIGHT", 12, 0)
-    panel:SetSize(DETAIL_W, h)
-    Panel(panel)
-    run.detail = S.Text(panel, 13)
-    run.detail:SetPoint("TOPLEFT", 16, -14)
-    run.detail:SetPoint("RIGHT", -16, 0)
-    run.detail:SetWordWrap(true)
-    run.detail:SetSpacing(4)
-    run.detail:SetJustifyV("TOP")
-    run.link = S.Input(panel, { width = DETAIL_W - 32 })
-    run.link:SetPoint("BOTTOMLEFT", 16, 14)
-    run.link:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
-    run.linkLabel = S.Text(panel, 12, S.C.muted)
-    run.linkLabel:SetPoint("BOTTOMLEFT", run.link, "TOPLEFT", 0, 6)
-
-    -- the foot: whether this run is one to beat
-    run.counts = S.Check(page, function() return YR:RunCounts() end, function(on) YR:SetRunCounts(on) end)
-    run.counts:SetPoint("BOTTOMLEFT", 18, 21)
-    local beat = CreateFrame("Button", nil, page)
-    beat.text = S.Text(beat, 13, S.C.sub)
-    beat.text:SetPoint("LEFT")
-    beat.text:SetText("A run to beat")
-    beat:SetSize(beat.text:GetStringWidth() + 4, 20)
-    beat:SetPoint("LEFT", run.counts, "RIGHT", 8, 0)
-    beat:SetScript("OnClick", function() run.counts:Click() end)
-    local beatNote = S.Text(page, 12, S.C.muted)
-    beatNote:SetPoint("LEFT", beat, "RIGHT", 8, 0)
-    beatNote:SetText("other characters' splits compare against it")
-end
-
-local function RefreshRun()
-    win.subtitle:SetText("")
-    -- the list is made from the whole log (a table and two texts an event): made again only when the
-    -- log has another event in it, or is another log (deleted and begun again)
-    local log = YippRouteDB.runs and YippRouteDB.runs[YR.CharKey()]
-    local ev = log and log.ev
-    if not run.actions or run.madeOf ~= ev or run.madeAt ~= (ev and #ev or 0) then
-        run.madeOf, run.madeAt = ev, ev and #ev or 0
-        run.actions = YR:RunActions()
-    end
-    -- follow the newest actions, but don't jump away from where you were reading
-    if run.seen ~= #run.actions then
-        run.seen = #run.actions
-        run.list.offset = math.max(0, #run.actions - #run.list.rows)
-    end
-    run.list:Refresh()
-    ShowDetails()
-    run.record:Refresh()
-    local on, stopped = YR.Option("logging"), YR:RunStopped()
-    run.name:SetTextColor(unpack(on and S.C.text or S.C.sub))
-    run.stop:SetLabel(stopped and "Resume this run" or "Stop this run")
-    run.stop.tip = stopped and "Carry on with this run: the time it was stopped doesn't count"
-        or "End this run now: the splits and the log stop here"
-    run.counts:Refresh()
-    local played = YR.SplitsPlayed and YR.SplitsPlayed()
-    if not on then run.state:Set("Not recording")
-    elseif stopped then run.state:Set("Stopped")
-    else run.state:Set("Recording" .. (type(played) == "number" and ("  ·  " .. Clock(played)) or ""), S.C.green) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -556,7 +114,7 @@ local ROW_OTHER = {
     ["Restore chat after reload"] = "chatRestore",
 }
 local CARD_OTHER = {
-    ["Flight timer"] = "flightTimer", ["Instance tracker"] = "instanceTrack", ["Restock"] = "restock",
+    ["Flight timer"] = "flightTimer",
     ["XP bar"] = "xpbar", ["Trinket buttons"] = "trinketBar", ["Swing timer"] = "swing", ["Glimmer"] = "glimmer",
 }
 
@@ -1056,7 +614,7 @@ local function RowPage(page, controls, bottom, fold, side)
         l:SetJustifyH("LEFT")
         l:SetWordWrap(false)
         controls[#controls + 1] = control
-        if settings.index and settings.building then      -- QoL pages only (Route settings is Levelling's)
+        if settings.index and settings.building then      -- QoL and Interface pages only
             local e = { key = settings.building, label = label, tip = tip, row = r, area = area, y = top, y0 = top, of = card }
             settings.index[#settings.index + 1] = e
             if card then card.entries[#card.entries + 1] = e end
@@ -1327,169 +885,6 @@ local function RowPage(page, controls, bottom, fold, side)
     return L
 end
 
-local function BuildRouteSettings(page)
-    -- (one list in a rounded panel, as the QoL pages since 2026-10-21; it was two columns of cards. The minimap button
-    -- is General's, on the QoL tab; where the level splits stand is Arrange on screen's, and their background and
-    -- clock are what they always were: STYLE_SETTLED, Splits.lua.)
-    local L = RowPage(page, settings.controls, 16, "route")
-    settings.routeL = L
-    local c = L.c
-    local Section, Row = L.Section, L.Row
-    local function Opt(key) return function() return YR.Option(key) end end
-    local function SetOpt(key, after) return function(on) YippRouteDB[key] = on if after then after(on) end end end
-    local st = function() return YR:SplitsStyle() end
-    local function Style(field) return function(v) st()[field] = v YR:ApplySplitsStyle() end end
-
-    Section("Routes", "Headstart's routes in RestedXP, and the items they need kept and bought. Takes a /reload.",
-        { icon = 134269, find = "routes restedxp guide reload", master = { function() return YR.RoutesOn() end,
-            function(on) YR.SetRoutesOn(on) YR:RefreshWindow() end } })
-    Row("Keep the items a route needs", S.Check(c, Opt("sellGuard"), SetOpt("sellGuard")),
-        "Marks items a route quest still needs on their tooltip, and warns you when you sell one so you"
-        .. " can buy it back.")
-    Row("Buy skipped items later", S.Check(c, Opt("buyLater"), SetOpt("buyLater")),
-        "Reminds you of a purchase the route skipped because you were short on money. Once you can afford"
-        .. " it and it is still an upgrade, chat tells you where, and a vendor who sells it asks whether to"
-        .. " buy. Hold Shift as you open the vendor to skip.")
-    Row("Abandon skipped quests", S.Check(c, Opt("skipQuests"), SetOpt("skipQuests")),
-        "Abandons a quest the route skips when it is accepted within a second of its window opening, which is"
-        .. " how another addon accepts it (a very quick click of yours looks the same). Only with a routes addon"
-        .. " that lists such quests. Once a session: accept the quest again and it stays. Off until you turn it on.")
-    Row("Skip quest", S.Check(c, Opt("questSkip"), SetOpt("questSkip")),
-        "Adds Skip quest to the right-click menu of RestedXP's steps: every step of that quest is skipped, and"
-        .. " the quest stays in your log. Right-click a skipped step to undo, or /headstart unskip. Off until you"
-        .. " turn it on.")
-    Row("Release at death skips", S.Check(c, Opt("deathSkipRelease"), SetOpt("deathSkipRelease")),
-        "Releases your spirit at once when the current route step tells you to die and respawn, and"
-        .. " accepts the Spirit Healer's resurrection without asking, at whatever that costs in the game. It goes by"
-        .. " the step that is showing, so a death you didn't plan on such a step is released too. Off until you"
-        .. " turn it on.")
-    Row("Camping 101 reminder", S.Check(c, Opt("campReminder"), SetOpt("campReminder")),
-        "Dun Morogh: tells you when your bags hold enough ore and stone to take Blacksmithing to 20 for"
-        .. " Camping 101, and where to go. Repeats each time you enter Kharanos until it is done.")
-
-    Section("Group play", "For a duo or trio on the same route: roles, and its quests shared.", { icon = 134149,
-        find = "group party duo trio role" })
-    local role = S.Dropdown(c, 190, YR.ROLES, function(v) YR:SetRole(v) YR:RefreshWindow() end)
-    function role:Refresh()
-        for _, r in ipairs(YR.ROLES) do if r[1] == YR:Role() then self:SetValue(r[2]) end end
-    end
-    Row("Role", role, "Routes with a group version give each role its own steps. Agree on roles with your group. Solo:"
-        .. " the normal route.")
-    Row("Share route quests", S.Check(c, Opt("groupShare"), SetOpt("groupShare")),
-        "Shares a route quest with your party as soon as you accept it. Off until you turn it on.")
-    Row("Accept shared route quests", S.Check(c, Opt("groupAccept"), SetOpt("groupAccept")),
-        "Accepts quests and escorts on the route that your party shares, from anyone in the party. Other"
-        .. " quests still ask. Hold Shift to decide yourself (an escort that has already started is taken"
-        .. " either way). Off until you turn it on.")
-    Row("Party steps", S.Check(c, Opt("groupPanel"), SetOpt("groupPanel", function() YR:RefreshParty() end)),
-        "Shows a small list under the splits: each party member with Headstart, their role and their"
-        .. " current step.")
-
-    -- (the logs take room whether anything is recorded or not: their rows work with the switch off - free)
-    Section("Record runs", "Every character's run kept, for This run and to look back on.", { icon = 134328, free = true,
-        find = "record runs log logs delete", master = { Opt("logging"), SetOpt("logging", function(on) YR:SetLogging(on) end) } })
-    local function Ago(t)
-        local d = math.floor((time() - t) / 86400)
-        return d < 1 and "today" or d == 1 and "yesterday" or (d .. " days ago")
-    end
-    local total = CreateFrame("Frame", nil, c)
-    total:SetSize(330, 24)
-    total.text = S.Text(total, 13, S.C.sub)
-    total.text:SetPoint("RIGHT")
-    function total:Refresh()
-        local n, kb = 0, 0
-        for _, l in ipairs(YR.LogSummary()) do n, kb = n + 1, kb + l.kb end
-        self.text:SetText(("%d character%s, about %s"):format(n, n == 1 and "" or "s",
-            kb >= 1024 and ("%.1f MB"):format(kb / 1024) or (kb .. " KB")))
-    end
-    Row("On this account", total, "Each character's quests, levels, deaths and position samples, for This run,"
-        .. " the level splits and to analyse afterwards. All of them load on every character, so old ones are worth deleting")
-    local pick = S.Dropdown(c, 240, function()
-        local out = {}
-        for _, l in ipairs(YR.LogSummary()) do
-            out[#out + 1] = { l.key, ("%s  |cff999999%d KB, %s|r"):format(l.key, l.kb, Ago(l.last)) }
-        end
-        if #out == 0 then out[1] = { false, "No logs", S.C.muted } end
-        return out
-    end, function(key)
-        if key then StaticPopup_Show("HEADSTART_DELETE_LOG", key, nil, key) end
-    end)
-    function pick:Refresh() self:SetValue("Pick a character...") end
-    Row("Delete a character's log", pick, "Asks first. This character's log starts again from now")
-    Row("Delete logs not played for (days)", S.Stepper(c, YR.LogKeepDays,
-        function(v) YippRouteDB.logKeepDays = math.max(0, v) end, 0, 365, 5, 110),
-        "At login, the logs of characters you haven't played for this many days are deleted. Never this"
-        .. " character's or a fastest run's (one the level splits compare with). 30 unless you set another"
-        .. " number; 0 keeps them all")
-    local scan = S.Button(c, "Delete", function()
-        if YR.DeleteScan() then YR.Print("deleted the quest scan.") end
-        YR:RefreshWindow()
-    end, nil, 90)
-    function scan:Refresh() self:SetEnabled(type(_G.HeadstartScanDB) == "table" and _G.HeadstartScanDB.scan ~= nil) end
-    Row("The quest scan's results", scan, "What /headstart scan read (quest XP, objectives) for the route data."
-        .. " Only needed until it's been taken out of the saved file")
-
-    Section("Level splits", "Your time at each level, against your best run. Placed with Arrange on screen.", { icon = 236562,
-        find = "splits time level best run compare", master = { Opt("showSplits"), SetOpt("showSplits", function(on) YR:ShowSplits(on) end) } })
-    Row("XP per hour", S.Check(c, function() return st().rate end, Style("rate")))
-    Row("Time to ding", S.Check(c, function() return st().ding end, Style("ding")))
-    local COMPARE = { { "any", "Any run" }, { "class", "Same class" }, { "race", "Same class and race" },
-        { "route", "Same class and start route" }, { "pin", "One run I pick" } }
-    local compare
-    compare = S.Dropdown(c, 190, COMPARE, function(v)
-        YippRouteDB.splitsCompare = v ~= "any" and v or nil
-        compare:Refresh()
-        YR:ApplySplitsStyle()
-    end)
-    function compare:Refresh()
-        for _, o in ipairs(COMPARE) do if o[1] == (YippRouteDB.splitsCompare or "any") then self:SetValue(o[2]) end end
-    end
-    Row("Compare with", compare, "Which of your runs the comparison columns use: any run, only your class, your class and race,"
-        .. " or your class on the same start route (a Lean opener against Lean runs). Dwarf and Gnome count as one, since they share a start.")
-    do      -- (a block of its own: this function is at Lua's 200-locals limit)
-        local runPick = S.Dropdown(c, 240, function()
-            local out = {}
-            for _, r in ipairs(YR.SplitsRunList and YR.SplitsRunList() or {}) do out[#out + 1] = { r[1], r[2] } end
-            if #out == 0 then out[1] = { false, "No timed runs", S.C.muted } end
-            return out
-        end, function(k)
-            if not k then return end
-            YippRouteDB.splitsPin, YippRouteDB.splitsCompare = k, "pin"
-            compare:Refresh()
-            YR:ApplySplitsStyle()
-        end)
-        function runPick:Refresh()
-            local pin = YippRouteDB.splitsPin
-            for _, r in ipairs(YR.SplitsRunList and YR.SplitsRunList() or {}) do
-                if r[1] == pin then return self:SetValue(r[2]) end
-            end
-            self:SetValue("Pick a run...")
-        end
-        Row("The run to compare with", runPick, "For One run I pick: your splits against that run alone, say the stress"
-            .. " test's run on launch day. Picking one turns it on")
-    end
-    Row("Level column", S.Check(c, function() return st().levelCol end, Style("levelCol")),
-        "Shows how long each level took.")
-    Row("Total column", S.Check(c, function() return st().totalCol end, Style("totalCol")),
-        "Shows your played time from level 1 at each level.")
-    Row("Vs best column", S.Check(c, function() return st().vs end, Style("vs")),
-        "Shows your total against your best run at each level: ahead in green, behind in red.")
-    Row("The ± level column", S.Check(c, function() return st().levelVs end, Style("levelVs")),
-        "Shows what each level gained or lost against the same level of your best run: -0:40 is 40"
-        .. " seconds faster.")
-    Row("Text size", RowSlider(c, 10, 24, 1, function() return st().size end, Style("size")))
-    Row("Levels listed", RowSlider(c, 1, 60, 1, function() return st().rows end, Style("rows")),
-        "How many finished levels are listed below the current one.")
-
-    Section("Level pace", "Under the RestedXP guide: the XP you still need, and the time to level at your pace.", { icon = 132307,
-        find = "pace xp grind deaths", master = { Opt("paceWatch"), SetOpt("paceWatch") } })
-
-    L.Break()
-    L.Length(-L.y + 40)
-    L.Reflow()
-    settings.controls[#settings.controls + 1] = { Refresh = L.Reflow }
-end
-
 -- Quest rewards, on the QoL tab: a section of rows, the priority list, then the rewards you chose
 -- by hand (as many as there are, so it goes last on its page).
 local rew = {}
@@ -1609,10 +1004,6 @@ local function RefreshRewards()
     rew.none:SetShown(#list == 0)
 end
 
-local function RefreshRouteSettings()
-    for _, ctl in ipairs(settings.controls) do if ctl.Refresh then ctl:Refresh() end end
-end
-function YR.RouteSettingsLayout() return settings.routeL end      -- (for the tests)
 
 -- ---------------------------------------------------------------------------
 -- Character setup: what a new character gets from your main, part by part
@@ -1696,10 +1087,8 @@ local function BuildSetup(page)
             text, gold = "Not on this character yet. Its own bars and macros are kept: Put back, Bars tab.", true
         elseif YS.ChoicesPending and YS.ChoicesPending() then
             text, gold = "Settings changed since the last apply. Click Apply to update your bars.", true
-        elseif YS.Remembers and not YS.Remembers() then
-            text = "Applied. Bar changes are not saved automatically (Profiles tab)."
         else
-            text = "Applied. Changes you make to your bars are saved to this profile."
+            text = "Applied. A change you make to your bars stays yours: Save bars puts it in the profile."
         end
         setup.note:SetText(text)
         setup.note:SetTextColor(unpack(gold and S.C.gold or S.C.muted))
@@ -1711,13 +1100,11 @@ local function BuildSetup(page)
         if not YS:SharedUI() then
             text = "Nothing saved yet. Save interface on the character whose screen you want on the others."
         elseif YS.UISource() == YS.PlayerKey() then
-            text = YS.UIFollows() and "Saved from this character, and kept up to date as you change it."
-                or "Saved from this character. Save it again after a change."
+            text = "Saved from this character. Save it again after a change."
         elseif YS.UIOn() and YS.UIBehind() then
             text, gold = "Saved again on another character since it was put on here. Apply to take the change.", true
         elseif YS.UIOn() then
-            text = YS.UIFollows() and ("On this character. Changes saved on %s are put on here when you log in."):format(
-                tostring(YS.UISource() or "the character it was saved on")) or "On this character."
+            text = "On this character."
         else
             text, gold = "Not on this character yet. Apply asks first; game settings and keys can be undone.", true
         end
@@ -1855,18 +1242,15 @@ local function BuildSetup(page)
     Row("Include interface", ownUI, "Remembers which Edit Mode layout is on, which extra bars show and where RestedXP's windows"
         .. " are, and puts them back when you switch to this profile. It remembers which layout, not what is in it: give each"
         .. " profile its own layout in Edit Mode first. Off: switching profile only changes your bars.")
-    Row("Save bar changes automatically", S.Check(L.c, function() return YS.Remembers() end, function(on)
-        if on then YippSetupDB.remember = nil else YippSetupDB.remember = false end
-        YR:RefreshWindow()
-    end), "Saves a change to your bars into the active profile a few seconds after you make it. Buttons"
-        .. " planned for later levels keep their place. Off: the profile only changes when you plan it or"
-        .. " save into it (Save bars, at the top).")
-    local SPEC = { { "ask", "Ask me" }, { "auto", "Switch by itself" }, { "off", "Nothing" } }
+    -- ("Save bar changes automatically" was here: a profile changes only when you plan it or Save bars - the owner,
+    -- 2026-11-18)
+    -- ("Switch by itself" is gone: a profile goes on only after you say so - the owner, 2026-11-18)
+    local SPEC = { { "ask", "Ask me" }, { "off", "Nothing" } }
     local spec
     spec = S.Dropdown(L.c, 200, SPEC, function(v) YippSetupDB.specAsk = v ~= "ask" and v or nil spec:Refresh() end)
     function spec:Refresh() for _, x in ipairs(SPEC) do if x[1] == YS.SpecAsk() then self:SetValue(x[2]) end end end
     Row("On spec change", spec, "What happens when you change spec. Headstart remembers the profile you used in each spec, and"
-        .. " can ask to switch, switch at once, or do nothing. Only applies when the class has more than one"
+        .. " can ask to switch, or do nothing. Only applies when the class has more than one"
         .. " profile.")
 
     -- ------------------------------------------------------------------ Bars
@@ -1997,12 +1381,8 @@ local function BuildSetup(page)
     end, nil, 90)
     function uiDel:Refresh() self:SetEnabled(YS:SharedUI() ~= nil and YS.UIName() ~= YS.UIDefault()) end
     Row("Delete interface", uiDel, "Deletes the interface this character uses. Asks first. The one new characters get can't be deleted.")
-    Row("Keep it up to date", S.Check(L.c, function() return YS.UIFollows() end, function(on)
-        if on then _G.YippSetupDB.uiFollow = nil else _G.YippSetupDB.uiFollow = false end
-    end), "Saves the interface again when you change something on the character it was saved on: when you leave Edit"
-        .. " Mode and when you log out. The other characters on it take the change at their next login and say so in chat."
-        .. " To make another character's screen the saved one, use Save interface there. Off: each keeps what it has until"
-        .. " you Apply interface there.")
+    -- ("Keep it up to date" was here: an interface is saved by Save interface and put on by Apply, nothing else -
+    -- the owner, 2026-11-18)
 
     Section("What Apply interface brings", "for every character", { icon = 134063 })
     Row("Game settings", Sw("settings"), "What the Options window's own pages set: controls, mouse and camera, combat, names and nameplates,"
@@ -2054,18 +1434,15 @@ local function BuildSetup(page)
     -- ------------------------------------------------------------------ New characters
     Page("new")
     Section("New characters and levelling", nil, { icon = 132307 })
-    Row("Setup window on new characters", Sw("popup"), "A new character's first login offers Apply both: your bars and your interface.")
-    Row("Set up new characters by themselves", S.Check(L.c, function() return _G.YippSetupDB and _G.YippSetupDB.autoSetup == true end,
-        function(on) _G.YippSetupDB.autoSetup = on or nil end),
-        "A new character's first login puts your saved bars and interface on at once - Apply both, without the window. With no"
-        .. " bars saved for its class the window opens instead; with no interface saved, the bars alone. It asks first where it"
-        .. " would take something off, and the reload at the end is still asked. Every class, every character on this account.")
+    -- (the setup window offered at a new character's first login, and the setup put on by itself there, were here - the
+    -- owner, 2026-11-18: nothing goes on a character unless you press Apply)
     local uiFirst = S.Dropdown(L.c, 200, UINames, function(name) Said(YS.UISetDefault(name)) end)
     function uiFirst:Refresh()
         self:SetValue(YS.UIRecord() and YS.UIDefault() or "none saved yet")
         self:SetEnabled(#YS.UINames() > 1)
     end
-    Row("New characters get", uiFirst, "The interface offered on a new character's first login, when you have saved more than one.")
+    Row("New characters get", uiFirst, "The saved interface a character is on until it has one of its own - the one Apply puts on -"
+        .. " when you have saved more than one.")
     Row("Place spells as I learn them", Sw("swap"), "Replaces a placeholder with the real spell, or fills the spell's planned button.")
     -- (The intro cinematic had a switch of its own here, beside Quality of life's Skip cinematics: two
     -- switches for one thing, and turning that one off did not stop this. It follows that one now.)
@@ -2101,134 +1478,6 @@ local function RefreshSetup()
     for _, ctl in ipairs(setup.controls) do if ctl.Refresh then ctl:Refresh() end end
 end
 
--- ---------------------------------------------------------------------------
--- Settings, Trainer: the auto trainer (Trainer.lua) and, for this character's class, what it learns
--- ---------------------------------------------------------------------------
-local trainer = { controls = {} }
--- The spells listed: every level there is. (It stopped at 30, the beta's cap: a spell first trained
--- later had no row, so it could not be set - and "All spells: Never" did not reach it, so it was bought.)
-local TRAIN_TO = 60
-
-local function ChoiceLabel(v)
-    for _, c in ipairs(YR.TRAINER_CHOICES) do if c[1] == v then return c[2] end end
-end
-
-local function BuildTrainer(page)
-    local L = RowPage(page, trainer.controls, 64)
-    local c = L.c
-    local Section, Row = L.Section, L.Row
-    -- (its switch as it is set, not as it runs: with all of quality of life off this read "off" whatever it was, and
-    -- a click then wrote "on")
-    Section("Class trainer", "spells learned as the trainer opens", { icon = 133741, find = "auto-train auto train",
-        master = { function() return YR.OptionSet("autoTrain") end, function(on) YippRouteDB.autoTrain = on YR:SyncRxpTrainer() end } })
-    Row("About auto-train", S.Text(c, 12, S.C.muted),
-        "Buys your class's spells the moment you open your class trainer: every spell below that isn't set to"
-        .. " Never, up to the level you set, as far as your gold goes above what you keep. It is on for every character"
-        .. " of the account, while the rest of this page is each class's. It doesn't ask: chat says what it learned"
-        .. " and for how much. Weapon skills, riding and professions are never bought. Hold Shift as you open the"
-        .. " trainer to do it yourself. RestedXP's trainer automation is turned off while this is on.")
-    -- (These replace "Silver to keep", one sum whatever your level, and "Always up to level" with its
-    -- "Set to Always" button - the owner found both confusing, 2026-10-14.)
-    Row("Train spells up to level", S.Stepper(c, function() return YR.TrainerUpTo() end,
-        function(v) YR.TrainerData().upTo = v < TRAIN_TO and v or nil trainer.refresh() end, 1, TRAIN_TO, 1, 110),
-        "Spells the trainer teaches above this level are left for you to buy (chat names them). 60: every spell.")
-    -- What "If I can afford it" spells leave you (Trainer.lua, TrainerKeep): a share of the money you came
-    -- with, never less than a full repair, and a sum saved for something on top. What they left is one
-    -- click away under the trainer's window. (A sum per level, then a full repair alone, came before it:
-    -- the owner wanted gold left for everything else, and for the mace he buys at 7, 2026-10-14.)
-    Row("Money kept (percent)", RowSlider(c, 0, 100, 10, function() return YR.TrainerShare() end,
-        function(v) YR.TrainerData().share = v end),
-        "Spells set to \"If I can afford it\" are only learned while you leave with this share of the money you came"
-        .. " with, and never less than a full repair of your gear: 50 leaves half, so there is gold left for everything"
-        .. " else, and more of it as you level. What they left is listed under the trainer's window with a Learn them"
-        .. " button. 0: they are learned as far as your gold goes. \"Always\" spells are learned whenever you have the gold.")
-    local save
-    save = S.Input(c, { width = 110, placeholder = "1g 50s", onCommit = function(t)
-        local copper = YR.ParseMoney(t)
-        if copper then
-            YR.TrainerData().save = copper
-        else
-            YR.Print(("\"%s\" isn't an amount: write it as 1g 50s, 75s or 2."):format(t))
-        end
-        save:Refresh()
-    end })
-    function save:Refresh()
-        if not self:HasFocus() then
-            local copper = YR.TrainerSave()
-            self:SetValue(copper > 0 and YR.MoneyText(copper) or "")
-        end
-    end
-    Row("Money to save", save,
-        "Kept on top of that, for something you are saving up for: the weapon you mean to buy at level 7, your mount."
-        .. " Write it as 1g 50s, 75s or 2 (gold); empty it once you have bought it.")
-    Row("Save for the route's next buy", S.Check(c, function() return YR.TrainerRouteBuyOn() end,
-        function(on) YippRouteDB.trainerRouteBuy = (not on) and false or nil end),
-        "On one of Headstart's routes: the price of the next thing the route buys - a weapon at a vendor ahead - is kept"
-        .. " back too, until you have it. Only \"If I can afford it\" spells wait for it; this never buys anything.")
-    local _, class = UnitClass("player")
-    -- What the class trainer teaches (Data/TrainerSpells.lua: every rank, by level), one row a spell, at
-    -- the level of the first rank a trainer has for it. Sinister Strike is here at 6: you start with
-    -- rank 1, and rank 2 is the first one you pay for. A talent's own ranks are not a trainer's.
-    local levels, ranks, ids = {}, {}, {}
-    local race = YR.RaceBit and YR.RaceBit() or 0
-    for _, e in ipairs((YR.TrainerSpells or {})[class] or {}) do
-        local name, lvl = e[3], e[2]
-        if lvl <= TRAIN_TO and not name:find("%(Passive") and not name:find("%(DND%)") and (e[5] == 0 or race == 0 or bit.band(e[5], race) ~= 0) then
-            if not levels[name] or lvl < levels[name] then levels[name], ids[name] = lvl, e[1] end
-            ranks[name] = (ranks[name] or 0) + 1
-        end
-    end
-    local list, names = {}, {}
-    for name, lvl in pairs(levels) do list[#list + 1] = { name, lvl } end
-    table.sort(list, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[1] < b[1] end)
-    for _, e in ipairs(list) do names[#names + 1] = e[1] end
-
-    -- every spell to one choice: Always, If I can afford it, or Never. It shows what they all are now,
-    -- or "Mixed" when they differ.
-    local every
-    every = S.Dropdown(c, 170, YR.TRAINER_CHOICES, function(v)
-        YR.SetTrainerChoices(names, v)
-        trainer.refresh()
-    end)
-    function every:Refresh()
-        local first, mixed
-        for _, name in ipairs(names) do
-            local choice = YR.TrainerChoice(name)
-            if first == nil then first = choice elseif choice ~= first then mixed = true break end
-        end
-        self:SetValue(mixed and "Mixed" or first and ChoiceLabel(first) or "")
-    end
-    Row("Set every spell to", every, "Sets the whole list below at once. If I can afford it: learned while you keep the money above."
-        .. " First rank only: the spell is learned, its later ranks are not. Never: nothing is learned until you change a spell.")
-    Section(("Spells: %s"):format(UnitClass("player") or class), "what the trainer teaches, from the first rank you pay for",
-        { icon = 133742 })
-    local icons = (YR.PlannerSpells or {})[class] or {}
-    for _, e in ipairs(list) do
-        local name, lvl = e[1], e[2]
-        -- the spell's icon from the spell data, so spells not learned yet have theirs too (by its ID where the planner's
-        -- data hasn't got it - Dual Wield, Mail: the game knows a spell by its name only once you have it)
-        local d = icons[name]
-        local icon = d and d[2] or (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(ids[name]))
-        local dd = S.Dropdown(c, 150, YR.TRAINER_CHOICES, function(v)
-            YR.SetTrainerChoice(name, v)
-            trainer.refresh()
-        end)
-        local row
-        function dd:Refresh()
-            self:SetValue(ChoiceLabel(YR.TrainerChoice(name)))
-            -- above Train spells up to level: dimmed, the trainer leaves it to you
-            if row and row.SetAlpha then row:SetAlpha(lvl > YR.TrainerUpTo() and 0.45 or 1) end
-        end
-        row = Row(("%d  %s%s%s"):format(lvl, icon and ("|T" .. icon .. ":18:18:0:0:64:64:5:59:5:59|t ") or "", name,
-            ranks[name] > 1 and ("  |cff8a827a%d ranks|r"):format(ranks[name]) or ""), dd)
-    end
-    L.Break()
-    c:SetHeight(-L.y + 40)
-end
-
-function trainer.refresh()
-    for _, ctl in ipairs(trainer.controls) do if ctl.Refresh then ctl:Refresh() end end
-end
 
 -- ---------------------------------------------------------------------------
 -- Settings: QoL - the things that help on any character, route or not
@@ -2288,24 +1537,13 @@ local MASTER = {
         { function() return YR.AcceptInvitesSet() end, function(v) YippRouteDB.acceptInvites = v end, "off" },
         { function() return YR.WhisperInviteSet() end, function(v) YippRouteDB.whisperInvite = v end, "off" },
     }, { "friends", "friends" }),
-    questShare = Kept("questShare", {
-        { function() return YippRouteDB.shareAll == true end, function(v) YippRouteDB.shareAll = v and true or false end, false },
-        { function() return YR.AcceptFromSet() end, function(v) YippRouteDB.acceptFrom = v end, "off" },
-    }, { [2] = "friends" }),
     reminders = Kept("reminders", { OptPart("remindTrainer"), OptPart("remindTalents", function() YR.TalentNotice() end), OptPart("durability") },
         { true, true, true }),
-    mountSwim = Kept("mountSwim", { TruePart("trinketMount"), TruePart("trinketSwim") }, { true }),
     dmgSkin = Kept("dmgSkin", { { function()
         local m = YippRouteDB.dmgSkin
         return (m == "headstart" or m == "blizzard") and m or "off"
     end, function(v) YR.SetDamageSkin(v) end, "off" } }, { "headstart" }),
     -- (without RestedXP there is nothing to skin: the switch read On and did nothing - the review, 2026-10-21)
-    rxpSkin = Kept("rxpSkin", { { function() return YR.RXPSkinModeSet() end, function(v) YR.SetRXPSkin(v) end, "off" } }, { "headstart" },
-        nil, function(say)
-            if YR.RXPSkinAvailable() then return true end
-            if say then YR.Print("RestedXP isn't loaded: nothing to skin.") end
-            return false
-        end),
     chatButtons = Kept("chatButtons", {
         { function() return YippRouteDB.chatStrip or "show" end, function(v) YippRouteDB.chatStrip = v ~= "show" and v or nil end, "show" },
         TruePart("chatTTSHide"), TruePart("chatSocialHide"),
@@ -2349,7 +1587,7 @@ local function QoLPage(key, build)   -- (TOP_CARD: the card of switches every pa
         -- what you set, also while the main switch has it all off (it comes back as you left it)
         local function Opt(k) return function() return YR.OptionSet(k) end end
         build(L, c, Section, Row, Opt)
-        if key ~= "quests" and key ~= "trinkets" then   -- those two end with a list of their own
+        if key ~= "quests" then   -- (it ends with a list of its own)
             L.Break()
             L.Length(-L.y + 40)
         end
@@ -2452,8 +1690,17 @@ local function QuestSections(L, c, Section, Row, Opt)
             icon = 132181, master = { Opt("waypoint"), function(on) YippRouteDB.waypoint = on YR.ApplyParts() end } })
         Row("About the world marker", S.Text(c, 12, S.C.muted),
             "Shows your map pin in the world: a mark and how far it is, seen from afar, with an arrow at the"
-            .. " screen's edge while it is behind you. Forever doesn't show the game's own. Put a pin with Ctrl+click"
+            .. " screen's edge while it is behind you. Put a pin with Ctrl+click"
             .. " on the world map, or /headstart way 45 62 in the zone you're in; /headstart way alone takes it away.")
+        do
+            local LOOKS = { { "headstart", "Headstart's" }, { "game", "The game's yellow diamond" } }
+            local look
+            look = S.Dropdown(c, 220, LOOKS, function(v) YR.WorldMarkerUseGame(v == "game") look:Refresh() end)
+            function look:Refresh() self:SetValue(LOOKS[YR.WorldMarkerGameOn and YR.WorldMarkerGameOn() and 2 or 1][2]) end
+            Row("Marker", look, "Headstart's: over the NPC's nameplate where it shows, a tooltip with the quests, and only within"
+                .. " 400 yards. The game's: its own yellow diamond on the same spot, at any distance (the setting"
+                .. " showInGameNavigation). One at a time; the setting goes back as it was when the world marker is off.")
+        end
         Row("Follow RestedXP's arrow", S.Check(c, Opt("waypointRXP"), function(on) YippRouteDB.waypointRXP = on YR.ApplyParts() end),
             "Puts your map pin where RestedXP's arrow points, the spot of the step you're on, so the next stop stands in"
             .. " the world. Nothing on a hearth step. A pin of your own is moved when the step changes.")
@@ -2463,99 +1710,6 @@ local function QuestSections(L, c, Section, Row, Opt)
         QuestTipSections(L, c, Section, Row, Opt)
 end
 
-local BuildBags = QoLPage("bags", function(L, c, Section, Row, Opt)
-        Section("Bank deposit", "a Deposit button on the bank window", { find = "auto bank mats deposit", icon = 133639,
-            master = { Opt("bankButton"), YR.SetBankButton } })
-        Row("About the Deposit button", S.Text(c, 12, S.C.muted),
-            "Adds a Deposit button under the bank window. A click moves the items chosen below from your bags to"
-            .. " the bank and lists them in chat. Quest items, items for quests you can still do, and AutoFeed's food"
-            .. " and water always stay. Nothing goes by itself when the bank opens. Where a bag addon hides the bank"
-            .. " window, the button stands at the top of the screen. Also /headstart bank.")
-        local MATS = { { "mine", "Not for my professions" }, { "all", "All of them" }, { "off", "None" } }
-        local mats
-        mats = S.Dropdown(c, 190, MATS, function(v) YippRouteDB.bankMats = v mats:Refresh() end)
-        function mats:Refresh()
-            for _, o in ipairs(MATS) do if o[1] == YR.BankMats() then self:SetValue(o[2]) end end
-        end
-        Row("Crafting mats", mats, "Which crafting materials to deposit. \"Not for my professions\" keeps what your own professions"
-            .. " use: ore for a miner, linen for a tailor. Items you use rather than craft with, like dynamite,"
-            .. " always stay.")
-        Row("Recipes I can't learn yet", S.Check(c, Opt("bankRecipes"), function(on) YippRouteDB.bankRecipes = on end),
-            "Deposits recipes for a profession you don't have, or that need more skill. A recipe you can"
-            .. " learn now stays in your bags.")
-
-        Section("Mail to alt", "mats and recipes sent to another character", { icon = 133471, find = "mail button send alt",
-            master = { Opt("mailButton"), YR.SetMailButton } })
-        Row("About mail to alt", S.Text(c, 12, S.C.muted),
-            "Adds a \"Send to <alt>\" button under the mail window: a click mails the items chosen below to your alt. Also"
-            .. " /headstart mail. Off until you turn it on.")
-        local alt = CreateFrame("Frame", nil, c)
-        alt:SetSize(190, 24)
-        alt.input = S.Input(alt, { width = 190, placeholder = "Name Surname", onCommit = function(t)
-            local full = YR.SetMailRecipient(t)
-            local bare = YR.MailRecipientMissingSurname()
-            if bare then
-                YR.Print(("mail on Forever needs the full name: %s's surname too, as the character shows it."):format(bare))
-            end         -- (a name that is right isn't said back: the field shows it)
-            YR:RefreshWindow()
-        end })
-        alt.input:SetPoint("RIGHT")
-        function alt:Refresh()
-            if not self.input:HasFocus() then
-                self.input:SetText(YR.MailRecipient() or YR.MailRecipientMissingSurname() or "")
-            end
-        end
-        Row("Recipient", alt, "The character to mail to, on this realm and faction. Forever needs the full name: name and"
-            .. " surname. Type only the name and Headstart adds the surname if it knows the character. Nothing"
-            .. " is sent while you play the recipient.")
-        Row("Send when the mailbox opens", S.Check(c, function() return YippRouteDB.mailAuto == true end,
-            function(on) YippRouteDB.mailAuto = on end),
-            "Sends as soon as you open a mailbox, without asking, from every character on this realm except the"
-            .. " recipient. Check the name: mail to a wrong name is gone. Hold Shift as you open the mailbox to"
-            .. " skip it. Off: only when you click the button on the mail window, or use /headstart mail. You pay"
-            .. " the game's postage for each stack.")
-        local MMATS = { { "mine", "Not for my professions" }, { "all", "All of them" }, { "off", "None" } }
-        local mmats
-        mmats = S.Dropdown(c, 190, MMATS, function(v) YippRouteDB.mailMats = v mmats:Refresh() end)
-        function mmats:Refresh()
-            for _, o in ipairs(MMATS) do if o[1] == YR.MailMats() then self:SetValue(o[2]) end end
-        end
-        Row("Crafting mats", mmats, "Which crafting materials to send. Works like the bank setting.")
-        Row("Recipes I can't learn yet", S.Check(c, Opt("mailRecipes"), function(on) YippRouteDB.mailRecipes = on end))
-        local mlist = CreateFrame("Frame", nil, c)
-        mlist:SetSize(200, 24)
-        local minput = S.Input(mlist, { width = 200, placeholder = "Shift-click an item to add it", onCommit = function(t)
-            local item = YR.ItemFromText(t)
-            if item then
-                YR.SetMailCustom(item, not (YippRouteDB.mailCustom and YippRouteDB.mailCustom[item]))
-                YR:RefreshWindow()
-            end
-            mlist.input:SetText("")
-        end })
-        minput:SetPoint("RIGHT")
-        mlist.input = minput
-        hooksecurefunc("HandleModifiedItemClick", function(link)
-            if minput:HasFocus() and IsShiftKeyDown() and link then minput:SetText(link) minput:ClearFocus() end
-        end)
-        Row("Always send", mlist, "Other items to send every time. Shift-click an item into the box. Add the same item again to"
-            .. " remove it.")
-        local mshow = CreateFrame("Frame", nil, c)
-        mshow:SetSize(300, 24)
-        mshow.text = S.Text(mshow, 12, S.C.muted)
-        mshow.text:SetPoint("RIGHT")
-        mshow.text:SetJustifyH("RIGHT")
-        mshow.text:SetWidth(300)
-        function mshow:Refresh()
-            local parts = {}
-            for item in pairs(YippRouteDB.mailCustom or {}) do
-                parts[#parts + 1] = C_Item.GetItemNameByID and C_Item.GetItemNameByID(item) or ("item " .. item)
-            end
-            table.sort(parts)
-            self.text:SetText(#parts > 0 and table.concat(parts, ", ") or "nothing yet")
-        end
-        Row("Always-send list", mshow)
-
-end)
 
 local BuildAlts = QoLPage("alts", function(L, c, Section, Row, Opt)
         Section("Characters", "bags, bank and gold of your other characters", { icon = 133785, find = "alts altoholic gold",
@@ -2590,77 +1744,8 @@ local BuildAlts = QoLPage("alts", function(L, c, Section, Row, Opt)
             .. " Forget in the Characters window.")
 end)
 
-local BuildVendors = QoLPage("vendors", function(L, c, Section, Row, Opt)
-        Section("Restock", "tops your bags up to the numbers you set; hold Shift at a vendor to skip it",
-            { find = "vendor buy reagents ammo", icon = 133785,
-            master = { Opt("restock"), function(on) YippRouteDB.restock = on end } })
-        Row("Gold to keep", S.Stepper(c, function() return YippRouteDB.restockReserve or 0 end,
-            function(v) YippRouteDB.restockReserve = v end, 0, 1000, 1, 110),
-            "Restock never spends below this amount. It is 0 until you set it, and counts for every character.")
-        if YR.RestockShoots() then
-            Row("Ammo to keep", S.Stepper(c, function() return YR.RestockAmmo() end,
-                function(v) YR.SetRestockAmmo(v) end, 0, 4000, 100, 110),
-                "How many to have: with 400 in your bags and 1000 set, 600 are bought. The best arrows or bullets you can use"
-                .. " for your ranged weapon, or more of your throwing weapon. Each class has its own number. 0: none.")
-        end
-        for _, r in ipairs(YR.RestockReagents()) do
-            local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)
-            if not name and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(r.item) end
-            local count = S.Stepper(c, function() return YR.RestockCount(r.item, r.default) end,
-                function(v) YR.SetRestockCount(r.item, v) end, 0, 200, 1, 110)
-            local row = Row(name or ("Reagent for " .. r.why), count,
-                ("How many to have, for %s: topped up to it while you know it%s. 0: none (a usual number: %d)."):format(r.why,
-                    #r.spells > 1 and " (of several ranks, only the top one you know)" or "", r.default or 0))
-            -- (the item's name, once the game has it: before, the row says what it is for)
-            if not name and row and rawget(row, "label") then
-                local plain = count.Refresh
-                function count:Refresh()
-                    plain(self)
-                    local now = C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)
-                    if now then row.label:SetText(now) end
-                end
-            end
-        end
-        local custom = CreateFrame("Frame", nil, c)
-        custom:SetSize(200, 24)
-        local input = S.Input(custom, { width = 200, placeholder = "Shift-click an item, then a count",
-            onCommit = function(t)
-                local item = YR.ItemFromText(t)
-                local count = tonumber((t:gsub("|H.-|h.-|h", "")):match("(%d+)%s*$"))
-                -- typed, not clicked: "6265 20" is item 6265 and 20 of it (it took no typed ID at all:
-                -- two numbers were no item, and one number was its own count)
-                local id, n = t:match("^%s*(%d+)%s+(%d+)%s*$")
-                if id then item, count = tonumber(id), tonumber(n) end
-                if item and count and (id or count ~= item) then
-                    YR.SetRestockCustom(item, count)
-                    YR:RefreshWindow()
-                end
-            end })
-        input:SetPoint("RIGHT")
-        custom.input = input
-        hooksecurefunc("HandleModifiedItemClick", function(link)
-            if input:HasFocus() and IsShiftKeyDown() and link then input:Insert(link .. " ") end
-        end)
-        Row("Add an item", custom, "Shift-click an item into the box (or type its ID), then a space and the number to keep, then Enter. Enter"
-            .. " the same item with 0 to remove it.")
-        local list = CreateFrame("Frame", nil, c)
-        list:SetSize(300, 24)
-        list.text = S.Text(list, 12, S.C.muted)
-        list.text:SetPoint("RIGHT")
-        list.text:SetJustifyH("RIGHT")
-        list.text:SetWidth(300)
-        function list:Refresh()
-            local parts = {}
-            for item, n in pairs(YippRouteDB.restockCustom or {}) do
-                parts[#parts + 1] = ("%s %d"):format(C_Item.GetItemNameByID and C_Item.GetItemNameByID(item) or ("item " .. item), n)
-            end
-            table.sort(parts)
-            self.text:SetText(#parts > 0 and table.concat(parts, ", ") or "nothing yet")
-        end
-        Row("Your list", list)
-end)
 
--- Group: invites accepted and sent on a whisper, the Invite and Leave buttons, and the quest group finder.
+-- Group: invites accepted and sent on a whisper, and the quest group finder.
 local BuildGroup = QoLPage("group", function(L, c, Section, Row, Opt)
         Section("Invites", "accepted, and sent on a whisper", { find = "auto accept invite whisper inv keyword", icon = 134149,
             master = MASTER.invites })
@@ -2686,11 +1771,8 @@ local BuildGroup = QoLPage("group", function(L, c, Section, Row, Opt)
             "Accepts group invites from these players at once. Hold Shift as the invite arrives to decide"
             .. " yourself.")
 
-        Section("Invite and Leave buttons", "group up for a kill, and leave again", { find = "quick group invite leave", icon = 134149,
-            master = { Opt("groupBar"), YR.SetGroupBar } })
-        Row("About the buttons", S.Text(c, 12, S.C.muted),
-            "Shows a small bar with two buttons: Invite your target, and Leave group. Both have key bindings"
-            .. " (Key Bindings, AddOns, Headstart), and /headstart inv and /headstart leave. Move it with Arrange.")
+        -- (the Invite and Leave buttons' card was here: the bar is gone - the owner, 2026-11-10. Its key bindings and
+        -- /headstart inv and leave stay, in the game's Key Bindings and /headstart help.)
         if not YR.QuestLFGAvailable then return end         -- (shelved: QuestLFG.lua)
         Section("Quest group finder", "ask chat for a group, see who answers", { find = "lfg looking for group", icon = 133884,
             master = { Opt("questLFG"), function(on) YippRouteDB.questLFG = on end } })
@@ -2762,23 +1844,6 @@ local BuildReminders = QoLPage("reminders", function(L, c, Section, Row, Opt)
             function(v) YippRouteDB.durWarn = v end, 5, 95, 5, 110))
         Row("In town, remind below (percent)", S.Stepper(c, function() return YippRouteDB.durTown or 50 end,
             function(v) YippRouteDB.durTown = v end, 5, 100, 5, 110))
-        Section("Craftable items", "you know the recipe and carry the mats", { find = "craft make sharpening stones oil bandages", icon = 133685,
-            master = { Opt("craftRemind"), function(on) YippRouteDB.craftRemind = on end } })
-        Row("About craftable items", S.Text(c, 12, S.C.muted),
-            "Tells you in chat when you know a recipe, carry the mats, and have none of the item. Once, and"
-            .. " again after you run out.")
-        Row("  Sharpening stones and weightstones", S.Check(c, Opt("craftStones"), function(on) YippRouteDB.craftStones = on end),
-            "Blacksmithing. Only the kind your weapon takes: stones for blades, weights for blunt weapons.")
-        Row("  Wizard and mana oil", S.Check(c, Opt("craftOils"), function(on) YippRouteDB.craftOils = on end), "Enchanting.")
-        Row("  Bandages", S.Check(c, Opt("craftBandages"), function(on) YippRouteDB.craftBandages = on end), "First Aid.")
-        Row("  Remind when I have fewer than", S.Stepper(c, function() return YippRouteDB.craftBelow or 1 end,
-            function(v) YippRouteDB.craftBelow = v end, 1, 100, 1, 110), "1: only when you have none.")
-        Section("Level-up screenshot", "a screenshot as you level", { find = "ding screenshots", icon = 134441,
-            master = { Opt("levelShot"), function(on) YippRouteDB.levelShot = on end } })
-        Row("About the screenshot", S.Text(c, 12, S.C.muted),
-            "Takes a screenshot a moment after you level, so the animation is in it. Saved in your"
-            .. " Screenshots folder.")
-        -- (Workout.lua; the owner, 2026-11-04: "for a little exercise, and for fun")
         Section("Level-up workout", "exercise every time you level", { icon = 136101,
             find = "workout exercise training fitness push-ups pushups squats sit-ups situps ding",
             master = { Opt("workout"), function(on) YippRouteDB.workout = on YR.ApplyParts() end } })
@@ -2821,24 +1886,20 @@ local BuildReminders = QoLPage("reminders", function(L, c, Section, Row, Opt)
         Row("Done so far", tally, "What you clicked Done on: this character, and all your characters together.")
         Row("Work out now", S.Button(c, "Open", function() YR.WorkoutNow() end, nil, 90),
             "Shows the window now: what you owe, or one for your level. Also /headstart workout.")
+        -- Profession cooldowns (Cooldowns.lua): nothing to set but the switch (few settings: the owner, 2026-10-21)
+        Section("Profession cooldowns", "told when one is ready, on any character", { icon = 132836,
+            find = "cooldown cooldowns profession crafting salt shaker mooncloth transmute arcanite alchemy tailoring"
+                .. " leatherworking alt ready",
+            master = { Opt("profCooldowns"), function(on) YippRouteDB.profCooldowns = on YR.SettingChanged() end } })
+        Row("About profession cooldowns", S.Text(c, 12, S.C.muted),
+            "The Salt Shaker, Mooncloth and transmutes. A small notice near the top of the screen says when one is ready,"
+            .. " on any of your characters, and 30 minutes before. At login it says how long is left. Ready, it stays until"
+            .. " you use it or click it away. Log in once on each character with one, so its time is known. It moves in"
+            .. " Arrange on screen.")
+        Row("Show now", S.Button(c, "Show", function() YR.ProfCDNow() end, nil, 90),
+            "Shows the notice now, with every character's. Also /headstart cd.")
 end)
 
-local BuildRecap = QoLPage("recap", function(L, c, Section, Row, Opt)
-        Section("Death recap", "what killed you, under the Release button", { icon = 237274, find = "die died death killed",
-            master = { Opt("deathRecap"), function(on) YippRouteDB.deathRecap = on YR.RecapApply() end } })
-        Row("About the recap", S.Text(c, 12, S.C.muted),
-            "Shows the killing blow at the top: icon, name, source and amount. Below it are your last events"
-            .. " as bars sized by damage, with crits and crushing blows marked, and the damage you took this"
-            .. " fight by spell. Sources are filled in by the game after the fight. Nothing is shown during"
-            .. " combat. Where the game hides the numbers, which it may do in instances and battlegrounds, the"
-            .. " recap says how many hits were hidden.")
-        Row("Killing blow in chat", S.Check(c, function() return YippRouteDB.deathChat == true end,
-            function(on) YippRouteDB.deathChat = on end), "Also prints the killing blow as one chat line. Only you see it.")
-        local last = S.Button(c, "Open", function()
-            if not YR.RecapShow() then YR.Print("no death recorded for this character yet.") end
-        end, nil, 90)
-        Row("Your last death", last, "Opens the recap of this character's last death. Also /headstart death.")
-end)
 
 local BuildLoot = QoLPage("loot", function(L, c, Section, Row, Opt)
         local function Sw(key)
@@ -2894,6 +1955,45 @@ local BuildLoot = QoLPage("loot", function(L, c, Section, Row, Opt)
             hideOnEscape = true,
         }
         Row("Clear the log", S.Button(c, "Empty", function() StaticPopup_Show("HEADSTART_CLEAR_LOOTLOG") end, nil, 90), "Deletes every entry for this character. Asks first.")
+
+        -- Gold farm (GoldFarm.lua): what a session earns an hour, priced with TSM
+        Section("Gold farm", "what your farming earns an hour", { icon = 237281,
+            master = { Opt("goldFarm"), function(on) YippRouteDB.goldFarm = on YR.GoldFarmApply() end } })
+        do
+            local PRICES = {}
+            for _, p in ipairs(YR.GOLD_FARM_PRICES or {}) do PRICES[#PRICES + 1] = { p[1], p[2] } end
+            local price
+            price = S.Dropdown(c, 220, PRICES, function(v)
+                YippRouteDB.goldFarmPrice = v ~= "recent" and v or nil
+                YR.GoldFarmApply()
+                price:Refresh()
+            end)
+            function price:Refresh()
+                local now = YR.GoldFarmPrice and YR.GoldFarmPrice() or "recent"
+                for _, o in ipairs(PRICES) do if o[1] == now then self:SetValue(o[2]) end end
+            end
+            Row("Price", price, "What an item is worth: TradeSkillMaster's price, or the vendor's where a vendor pays"
+                .. " more. Recent is today's price; the averages run high while the economy is young. Without TSM,"
+                .. " the vendor's price.")
+        end
+        Row("Items listed", RowSlider(c, 0, 10, 1, function() return YR.GoldFarmLines and YR.GoldFarmLines() or 5 end,
+            function(v) YippRouteDB.goldFarmLines = v YR.GoldFarmApply() end), "How many of the best items the box lists.")
+        StaticPopupDialogs["HEADSTART_RESET_GOLDFARM"] = {
+            text = "Headstart: end this session (it goes into the log) and start a new one?",
+            button1 = "Reset",
+            button2 = "Cancel",
+            OnAccept = function() YR.GoldFarmReset() YR:RefreshWindow() end,
+            timeout = 0,
+            whileDead = true,
+            hideOnEscape = true,
+        }
+        Row("What counts", S.Button(c, "Reset", function() StaticPopup_Show("HEADSTART_RESET_GOLDFARM") end, nil, 90),
+            "Items you loot or gather, items you make less the materials they used, and looted money. Mail, the"
+            .. " auction house and quest rewards don't count. Reset puts the session in the log and starts a new one"
+            .. " (asks first); so does Reset on the box, clicked twice.")
+        Row("Session log", S.Button(c, "Open", function() YR.GoldFarmLogToggle() end, nil, 90),
+            "Every session as it ended: when, how long, the total and an hour, and the best items. A session goes"
+            .. " in when you close the box (its X, which also turns gold farm off) or reset it. Also /headstart farm log.")
 end)
 
 -- Glimmer (Glimmer.lua): the preview is the same effect the world gets, in the three states an object
@@ -3064,123 +2164,49 @@ local BuildGlimmer = QoLPage("glimmer", function(L, c, Section, Row, Opt)
             .. " picks it. Turning it off puts the outline back, but the sparkle stays until you restart the game.")
         -- (a "Put back" button for the game settings was here: the switch does it, and a login with
         -- Glimmer off puts back anything left over - the owner, 2026-10-14: "doesn't the toggle do?")
+
+        -- Herb and ore tracking (Tracking.lua): the other thing here for gathering. Nothing to set but the switch: when
+        -- it switches is what lets it stay out of your way, so it is not a choice (the owner, 2026-10-21: few settings).
+        Section("Herb and ore tracking", "Find Herbs and Find Minerals take turns on the minimap", {
+            find = "tracking track switch swap alternate find herbs find minerals ore mining herbalism minimap gathering nodes",
+            icon = 133939, master = { Opt("trackSwap"), function(on) YippRouteDB.trackSwap = on YR.SettingChanged() end } })
+        Row("About herb and ore tracking", S.Text(c, 12, S.C.muted),
+            "Find Herbs and Find Minerals take turns every 10 seconds, so herb and ore nodes both show on the minimap. For a"
+            .. " character with both Herbalism and Mining. Each switch is a spell with the 1.5 second global cooldown, so it"
+            .. " only switches while you travel: moving, out of combat, not casting, no enemy targeted, not in a dungeon or a"
+            .. " town. Turned off, your tracking goes back to what you had. A key for it is in Key Bindings, AddOns, and"
+            .. " /headstart track turns it on or off.")
+
+        -- Minimap node pins (NodePins.lua): a herb or ore dot hovered on the minimap stays as a pin
+        Section("Minimap node pins", "a herb or ore you hover on the minimap stays there", {
+            find = "minimap pins nodes herbs ore remember mark hover dots gathering tracking",
+            icon = 237381, master = { Opt("nodePins"), function(on) YippRouteDB.nodePins = on YR.SettingChanged() end } })
+        Row("About minimap node pins", S.Text(c, 12, S.C.muted),
+            "Hold the mouse over a herb or ore on the minimap and a pin of its kind stays there, also while the other"
+            .. " tracking is on. It goes when you get to it, after 15 minutes, or with Clear.")
+        Row("Pins", S.Button(c, "Clear", function() YR.NodePinsClear() YR:RefreshWindow() end, nil, 90),
+            "Takes every pin away. Also /headstart pins clear.")
 end)
 
 -- Quests & invites: what answers for you in a group - invites accepted and sent on a whisper, quests shared
 -- and accepted - and the quest rewards picked for you. Pages of their own under Automation since 2026-10-15
 -- (they were rows of Group & invites and the end of Upgrades & rewards): everything that acts for you is
 -- where All features has it, one grouping for the menu and that page alike.
--- Quests: the quest helpers, then quests shared in a party and the rewards picked for you. (It was "Quests & invites",
+-- Quests: the quest helpers, then the rewards picked for you. (Quests shared in a party stood between them until
+-- 2026-11-18, when the owner had them taken out. It was "Quests & invites",
 -- with the invites first; those are the Group page's now - the owner, 2026-10-20: better categories.)
 local BuildQuests = QoLPage("quests", function(L, c, Section, Row, Opt)
         QuestSections(L, c, Section, Row, Opt)
 
-        Section("Quest sharing", "share your quests, accept your party's", { find = "party quests auto accept", icon = 134327,
-            master = MASTER.questShare })
-        Row("Share quests I accept", S.Check(c, function() return YippRouteDB.shareAll == true end,
-            function(on) YippRouteDB.shareAll = on end),
-            "Shares every quest you accept from an NPC with your party. Off: only quests from a route are"
-            .. " shared (Routes, Settings, Group play).")
-        local FROM = { { "friends", "Guildies and friends" }, { "party", "Anyone in my party" }, { "off", "Nobody" } }
-        local from
-        from = S.Dropdown(c, 190, FROM, function(v) YippRouteDB.acceptFrom = v from:Refresh() end)
-        function from:Refresh()
-            for _, o in ipairs(FROM) do if o[1] == YR.AcceptFromSet() then self:SetValue(o[2]) end end
-        end
-        Row("Accept shared quests from", from, "Accepts quests and escorts shared by these players. Hold Shift as the quest opens to decide"
-            .. " yourself. Leatrix Plus's \"Block shared quests\" declines them before Headstart can.")
-
         BuildRewards(L)   -- last: its list of hand-picked rewards grows
 end)
 
-local BuildGear = QoLPage("gear", function(L, c, Section, Row, Opt)
-        Section("Upgrade estimate", "DPS and toughness change on item tooltips", { find = "gear sim tooltip", icon = 132739,
-            master = { Opt("simTooltip"), function(on) YippRouteDB.simTooltip = on end } })
-        Row("About the estimate", S.Text(c, 12, S.C.muted),
-            "Adds a line to gear tooltips with what the item would change for you: \"+4.2% DPS, +1.0%"
-            .. " toughness\". Worked out from your own stats with the item swapped in. It is a levelling"
-            .. " estimate: set bonuses, on-hit effects and trinkets are not counted.")
-        local ROLES = { { "guess", "Guess from my talents" }, { "melee", "Melee damage" }, { "ranged", "Ranged damage" },
-            { "caster", "Spell damage" }, { "healer", "Healing" }, { "tank", "Tanking" } }
-        local roleDrop
-        roleDrop = S.Dropdown(c, 200, ROLES, function(v)
-            YippRouteDB.simRole = v ~= "guess" and v or nil
-            if YR.UpgradesForget then YR.UpgradesForget() end
-            roleDrop:Refresh()
-        end)
-        function roleDrop:Refresh()
-            local cur = YippRouteDB.simRole or "guess"
-            for _, r in ipairs(ROLES) do if r[1] == cur then self:SetValue(r[2]) end end
-        end
-        Row("Role", roleDrop, "The role items are rated for. Guess uses your talent tree with the most points, or your class's"
-            .. " usual levelling role before you have talents.")
-        Section("Upgrade alerts", "tells you when loot beats what you wear", { find = "better gear", icon = 133071,
-            master = { Opt("upgrades"), function(on) YippRouteDB.upgrades = on end } })
-        Row("About upgrade alerts", S.Text(c, 12, S.C.muted),
-            "Tells you when an item in your bags rates better for your role than what you wear in that slot."
-            .. " Only items you can equip. Once per item, and again after you level. /headstart upgrades checks"
-            .. " now.")
-        local QUAL = { { 1, "Grey and white" }, { 2, "Up to green" }, { 3, "Up to blue" }, { 5, "Everything" } }
-        local qual
-        qual = S.Dropdown(c, 170, QUAL, function(v) YippRouteDB.upgradeQuality = v YR.UpgradesForget() qual:Refresh() end)
-        function qual:Refresh()
-            for _, o in ipairs(QUAL) do if o[1] == (YippRouteDB.upgradeQuality or 2) then self:SetValue(o[2]) end end
-        end
-        Row("Highest quality", qual, "Items above this quality are not announced. Blues and better are usually worth judging yourself.")
-        Row("Equip window", S.Check(c, Opt("upgradeButton"), function(on) YippRouteDB.upgradeButton = on end),
-            "Shows a small window with an Equip button. Off: a chat line only.")
-end)
 
 -- ---------------------------------------------------------------------------
 -- Settings: a menu down the left, grouped, and one page at a time beside it under its own heading
 -- ---------------------------------------------------------------------------
--- Trinkets & sets: the buttons, swap trinkets for me with its order, the swaps when mounted or
--- swimming, and the keys for the game's equipment sets. The order is a list of its own after the cards.
-local trink = {}
-local MAX_TRINKETS = 14
-
-local function TrinketsHave()
-    -- the order first (numbered), then the other trinkets you wear or carry
-    local db, out, seen = YR.TrinketDB(), {}, {}
-    for _, id in ipairs(db.order) do out[#out + 1] = { id = id, listed = true } seen[id] = true end
-    local function Add(id)
-        if id and not seen[id] then
-            local _, _, _, loc = C_Item.GetItemInfoInstant(id)
-            if loc == "INVTYPE_TRINKET" then out[#out + 1] = { id = id } seen[id] = true end
-        end
-    end
-    Add(GetInventoryItemID("player", 13))
-    Add(GetInventoryItemID("player", 14))
-    for bag = 0, NUM_BAG_SLOTS or 4 do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do Add(C_Container.GetContainerItemID(bag, slot)) end
-    end
-    return out
-end
-
-local function RefreshTrinkets()
-    if not trink.rows then return end
-    local have = TrinketsHave()
-    local n = 0
-    for i, e in ipairs(have) do
-        if i > MAX_TRINKETS then break end
-        n = i
-        local r = trink.rows[i]
-        r.id = e.id
-        r.num:SetText(e.listed and tostring(i) or "")
-        r.icon:SetTexture(C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.id))
-        local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(e.id)
-        if not name and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(e.id) end
-        r.name:SetText(name or ("item " .. e.id))
-        r.name:SetTextColor(unpack(e.listed and S.C.text or S.C.muted))
-        r.up:SetShown(e.listed and i > 1)
-        r.down:SetShown(e.listed and have[i + 1] ~= nil and have[i + 1].listed == true)
-        r.toggle.text:SetText(e.listed and "Take off the list" or "Add to the list")
-        r:Show()
-    end
-    for i = n + 1, #trink.rows do trink.rows[i]:Hide() end
-    trink.none:SetShown(n == 0)
-    if YR.TrinketPaint then YR.TrinketPaint() end
-end
+-- Trinkets & sets: the buttons, and the keys for the game's equipment sets. (The automatic swaps - by an order of
+-- your own, and when mounted or swimming - and their list were here until 2026-11-18: the owner had them taken out.)
 
 -- The trinket buttons as they will be, in the page: two buttons of our own (the real ones are secure,
 -- and stand where you put them on screen) drawn from the same settings, and working - rest on one,
@@ -3266,7 +2292,7 @@ local function TrinketPreview(c)
     f.buttons = {}
     for i, slot in ipairs({ 13, 14 }) do
         local b = CreateFrame("Button", nil, f.holder)
-        S.Border(b, S.C.lineHi)
+        b.edges = S.Border(b, S.C.lineHi)
         b.icon = b:CreateTexture(nil, "ARTWORK")
         b.icon:SetPoint("TOPLEFT", 1, -1)
         b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -3281,6 +2307,7 @@ local function TrinketPreview(c)
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         b:SetScript("OnEnter", function(self)
             local look = YR.TrinketLook()
+            YR.TrinketGlow(self, true)
             if look.hover and not (fly:IsShown() and fly.owner == self) then OpenFly(self) end
             if not look.tips then return end
             GameTooltip:SetOwner(self, look.dir == "up" and "ANCHOR_BOTTOM" or "ANCHOR_TOP")
@@ -3290,7 +2317,10 @@ local function TrinketPreview(c)
                 or "Click: use  ·  Right-click: your other trinkets", 0.6, 0.6, 0.6)
             GameTooltip:Show()
         end)
-        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:SetScript("OnLeave", function(self)
+            YR.TrinketGlow(self, false)
+            if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+        end)
         b:SetScript("OnClick", function(self, which)
             local look = YR.TrinketLook()
             local lists = (which == "LeftButton") == (look.left == "list")
@@ -3389,6 +2419,10 @@ local BuildTrinkets = QoLPage("trinkets", function(L, c, Section, Row, Opt)
             end)
         end
         Row("Size", RowSlider(c, 24, 64, 2, Num("trinketBarSize", 38), SetNum("trinketBarSize")))
+        -- (gap and tooltips were taken off the page with "Shorter pages" and are back: the owner, 2026-11-13)
+        Row("Gap", RowSlider(c, 0, 24, 1, Num("trinketBarGap", 6), SetNum("trinketBarGap")), "The space between the two buttons.")
+        Row("Tooltips", Flag("trinketBarTips"), "Shows the trinket's tooltip when the mouse rests on a button. Off: the button only"
+            .. " lights up.")
         local DIRS = { { "side", "Side by side" }, { "stacked", "One above the other" } }
         local dir
         dir = S.Dropdown(c, 180, DIRS, function(v)
@@ -3407,59 +2441,7 @@ local BuildTrinkets = QoLPage("trinkets", function(L, c, Section, Row, Opt)
         Row("About trinket buttons", S.Text(c, 12, S.C.muted),
             "Shows your trinket slots as buttons with their cooldowns. One click lists the trinkets in"
             .. " your bags, and a click on one equips it. In combat the swap waits until the fight ends."
-            .. " The other click uses the trinket. Right-click a trinket in the list to add it to your"
-            .. " swap order or remove it. The preview works: try the settings on it.")
-
-        Section("Trinket auto-swap", "in the order you set below", { find = "swap trinkets", icon = 133437,
-            master = { function() return YippRouteDB.trinketAuto == true end,
-                function(on) YippRouteDB.trinketAuto = on if YR.TrinketPaint then YR.TrinketPaint() end end } })
-        Row("About auto-swap", S.Text(c, 12, S.C.muted),
-            "When the trinket you wear is on cooldown, the first ready trinket in your order is equipped. A"
-            .. " higher one returns when it is ready again. A trinket you equip yourself that is not in the"
-            .. " order is left alone. Swaps wait until you are out of combat. A green dot on a button means that"
-            .. " slot is being swapped.")
-        local function SlotSwitch(slot)
-            return S.Check(c, function() return YR.TrinketDB().auto[slot] ~= false end,
-                function(on) if on then YR.TrinketDB().auto[slot] = nil else YR.TrinketDB().auto[slot] = false end if YR.TrinketPaint then YR.TrinketPaint() end end)
-        end
-        Row("Top trinket slot", SlotSwitch(13))
-        Row("Bottom trinket slot", SlotSwitch(14), "Off: this slot keeps what you equip in it.")
-        Row("Pause while PvP flagged", S.Check(c, Opt("trinketPvpPause"), function(on) YippRouteDB.trinketPvpPause = on end),
-            "Stops every automatic swap, here and under Mounted and swimming, while you are flagged for PvP. Your own"
-            .. " clicks and equipment set keys still work.")
-
-        Section("Mounted and swimming", "swap an item in while you ride or swim", { find = "swap rules carrot", icon = 132239,
-            master = MASTER.mountSwim })
-        local carrot = C_Item.GetItemNameByID and C_Item.GetItemNameByID(11122) or "Carrot on a Stick"
-        Row("Mounted: " .. carrot, S.Check(c, function() return YippRouteDB.trinketMount == true end,
-            function(on) YippRouteDB.trinketMount = on end),
-            "Equips Carrot on a Stick in a trinket slot while you are mounted, and your trinket again when"
-            .. " you dismount. Only if you carry one.")
-        local SLOT_CHOICE = { { 13, "Top trinket slot" }, { 14, "Bottom trinket slot" } }
-        local slotDrop
-        slotDrop = S.Dropdown(c, 170, SLOT_CHOICE, function(v) YippRouteDB.trinketMountSlot = v slotDrop:Refresh() end)
-        function slotDrop:Refresh()
-            for _, o in ipairs(SLOT_CHOICE) do if o[1] == (YippRouteDB.trinketMountSlot or 14) then self:SetValue(o[2]) end end
-        end
-        Row("Slot", slotDrop)
-        Row("Swimming", S.Check(c, function() return YippRouteDB.trinketSwim == true end,
-            function(on) YippRouteDB.trinketSwim = on end), "Equips an item of your choice while you swim, and what you wore again when you leave the water.")
-        local swim = S.Input(c, { width = 200, placeholder = "Shift-click the item", onCommit = function(t)
-            -- the box shows the item's name, which isn't an item to read back: only a link, an ID or an
-            -- emptied box changes what is kept (leaving the box untouched used to wipe it)
-            local item = YR.ItemFromText(t)
-            if item or strtrim(t or "") == "" then YippRouteDB.trinketSwimItem = item end
-            YR:RefreshWindow()
-        end })
-        function swim:Refresh()
-            if self:HasFocus() then return end
-            local id = YippRouteDB.trinketSwimItem
-            self:SetValue(id and (C_Item.GetItemNameByID and C_Item.GetItemNameByID(id) or ("item " .. id)) or "")
-        end
-        hooksecurefunc("HandleModifiedItemClick", function(link)
-            if swim:HasFocus() and IsShiftKeyDown() and link then swim:SetValue(link) end
-        end)
-        Row("Swimming item", swim)
+            .. " The other click uses the trinket. The preview works: try the settings on it.")
 
         Section("Equipment sets", "key bindings for the game's sets", { icon = 132739 })
         local sets = S.Text(c, 12)
@@ -3475,44 +2457,6 @@ local BuildTrinkets = QoLPage("trinkets", function(L, c, Section, Row, Opt)
             .. " Bindings, AddOns, Headstart). Or use /headstart gear with the set's name or number. In combat"
             .. " the set is equipped when the fight ends.")
 
-        L.Break()
-        local y = L.y - 6
-        local tail = L.Tail()       -- under the cards, and up with them as they fold
-        local head = S.Text(tail, 14)
-        head:SetPoint("TOPLEFT", 4, y)
-        head:SetText("Your swap order")
-        local sub = S.Text(tail, 11, S.C.muted)
-        sub:SetPoint("LEFT", head, "RIGHT", 10, 0)
-        sub:SetText("numbered: in the order, first is most wanted. Grey: not in it")
-        y = y - 26
-        trink.rows = {}
-        for i = 1, MAX_TRINKETS do
-            local r = CreateFrame("Frame", nil, tail)
-            r:SetSize(L.colW, 32)
-            r:SetPoint("TOPLEFT", 0, y - (i - 1) * 34)
-            S.Fill(r, i % 2 == 1 and S.C.card or ZEBRA)
-            r.num = S.Text(r, 13, S.C.accent)
-            r.num:SetPoint("LEFT", 12, 0)
-            r.icon = r:CreateTexture(nil, "ARTWORK")
-            r.icon:SetSize(24, 24)
-            r.icon:SetPoint("LEFT", 34, 0)
-            r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-            r.name = S.Text(r, 13)
-            r.name:SetPoint("LEFT", r.icon, "RIGHT", 10, 0)
-            r.toggle = S.Button(r, "Add to the list", function()
-                YR.TrinketToggleList(r.id) RefreshTrinkets() end, nil, 140)
-            r.toggle:SetPoint("RIGHT", -10, 0)
-            r.down = S.IconButton(r, "down", function() YR.TrinketMove(r.id, 1) RefreshTrinkets() end, "Lower", S.C.text, 24)
-            r.down:SetPoint("RIGHT", r.toggle, "LEFT", -6, 0)
-            r.up = S.IconButton(r, "up", function() YR.TrinketMove(r.id, -1) RefreshTrinkets() end, "Higher", S.C.text, 24)
-            r.up:SetPoint("RIGHT", r.down, "LEFT", -2, 0)
-            r:Hide()
-            trink.rows[i] = r
-        end
-        trink.none = S.Text(tail, 12, S.C.muted)
-        trink.none:SetPoint("TOPLEFT", 12, y - 8)
-        trink.none:SetText("No trinkets on you or in your bags yet.")
-        L.Length(-y + MAX_TRINKETS * 34 + 40)
 end)
 
 -- XP bar (XPBar.lua): every setting applies at once, so the bar on screen is the preview.
@@ -3776,93 +2720,6 @@ local BuildSwing = QoLPage("swing", function(L, c, Section, Row, Opt)
             "Makes Blizzard's own cast bar invisible while Headstart's is on, so you do not see both.")
 end)
 
--- ---------------------------------------------------------------------------
--- Instances: the count against the limit, and the log (Instances.lua)
--- ---------------------------------------------------------------------------
-local inst = {}
-
-local function Money(c)
-    c = math.floor(c or 0)
-    if c >= 10000 then return ("%dg %ds"):format(c / 10000, c % 10000 / 100) end
-    if c >= 100 then return ("%ds %dc"):format(c / 100, c % 100) end
-    return c .. "c"
-end
-
-local function InstanceRows()
-    local out = {}
-    local runs = YippRouteDB.instanceRuns or {}
-    for i = #runs, 1, -1 do
-        local r = runs[i]
-        if YippRouteDB.instanceAccount == true or r.char == YR.CharKey() then out[#out + 1] = r end
-    end
-    return out
-end
-
-local function Stat(page, x, y, label)
-    local box = CreateFrame("Frame", nil, page)
-    box:SetSize(220, 70)
-    box:SetPoint("TOPLEFT", x, y)
-    S.Fill(box, S.C.card)
-    S.Border(box, S.C.line)
-    box.label = S.Text(box, 11, S.C.muted)
-    box.label:SetPoint("TOPLEFT", 14, -12)
-    box.label:SetText(label:upper())
-    box.value = S.Text(box, 24)
-    box.value:SetPoint("TOPLEFT", 14, -30)
-    box.sub = S.Text(box, 11, S.C.sub)
-    box.sub:SetPoint("LEFT", box.value, "RIGHT", 10, -2)
-    return box
-end
-
--- A QoL page, under its heading like the others. Two views, picked at the top right: the log (the hint,
--- the three counts, the runs) and the tracker's settings.
-local BuildInstanceSettings = QoLPage("instances", function(L, c, Section, Row, Opt)
-        Section("Instance tracker", "entries counted against the hourly and daily limits", { find = "lockout dungeon raid reset", icon = 134237,
-            master = { Opt("instanceTrack"), function(on)
-                YippRouteDB.instanceTrack = on
-                if YR.InstanceHudApply then YR.InstanceHudApply() end
-            end } })
-        -- where you stand now, and the runs in a window of their own
-        local now = S.Text(c, 12, S.C.sub)
-        function now:Refresh()
-            local hour, day, wait = YR.InstanceCounts()
-            local perHour, perDay = YR.InstanceLimits()
-            self:SetText(("%d / %d this hour  ·  %d / %d today  ·  %s"):format(hour, perHour, day, perDay,
-                wait and ("next free slot in " .. YR.InstanceClock(wait)) or "a slot is free now"))
-            self:SetTextColor(unpack((hour >= perHour or day >= perDay) and S.C.danger or S.C.sub))
-        end
-        Row("Right now", now, "Counted from the runs in the log: new instances this hour and today, against the limits below.")
-        Row("Instance log", S.Button(c, "Open", function() YR.InstanceLogShow() end, "primary", 90),
-            "Your runs: when you went in, how long you were inside, the XP and gold, and the wait for a free slot. Also"
-            .. " /headstart instances, and a click on the on-screen icon.")
-        Row("Hourly limit", S.Stepper(c, function() return YippRouteDB.instanceHour or 5 end,
-            function(v) YippRouteDB.instanceHour = v end, 1, 30, 1, 110),
-            "How many new instances the game allows per hour. Forever's limit isn't known; 5 is Classic's. If"
-            .. " the game refuses an entry, the log shows the count at that moment.")
-        Row("Daily limit", S.Stepper(c, function() return YippRouteDB.instanceDay or 30 end,
-            function(v) YippRouteDB.instanceDay = v end, 1, 100, 1, 110), "How many new instances the game allows per day. 30 on Classic.")
-        Row("Account-wide count", S.Check(c, function() return YippRouteDB.instanceAccount == true end,
-            function(on) YippRouteDB.instanceAccount = on end),
-            "Counts all your characters toward one limit, as later expansions do. Off: each character has its"
-            .. " own count, as in Classic.")
-        Row("On-screen warning", S.Check(c, Opt("instanceWarn"), function(on) YippRouteDB.instanceWarn = on end),
-            "Shows a warning in the middle of the screen one instance before the limit, and at it. Chat"
-            .. " always tells you.")
-        local HUD = { { "icon", "A small icon" }, { "log", "A small log" }, { "off", "Nothing" } }
-        local hudMode
-        hudMode = S.Dropdown(c, 170, HUD, function(v)
-            YippRouteDB.instanceHud = v
-            YR.InstanceHudApply()
-            hudMode:Refresh()
-        end)
-        function hudMode:Refresh() for _, o in ipairs(HUD) do if o[1] == YR.InstanceHudMode() then self:SetValue(o[2]) end end end
-        Row("On screen", hudMode, "Icon: this hour's count, coloured green, yellow or red, with the wait for a free slot. Hover it"
-            .. " for today's count and your latest runs. Log: the same as text. Click either to open the instance log.")
-        Row("Always show", S.Check(c, function() return YippRouteDB.instanceHudAlways == true end, function(on)
-            YippRouteDB.instanceHudAlways = on
-            YR.InstanceHudApply()
-        end), "Off: shown only inside an instance, or when you have entered one this hour.")
-end)
 
 -- ---------------------------------------------------------------------------
 -- Journey: the logging, and the window that tells it (Journey.lua, and Journey.lua here)
@@ -3893,144 +2750,77 @@ local BuildJourney = QoLPage("journey", function(L, c, Section, Row, Opt)
         }
         Row("Start over", S.Button(c, "Reset", function() StaticPopup_Show("HEADSTART_JOURNEY_RESET") end, nil, 90),
             "Forgets everything logged for this character, the chapters too. It counts again from now. Asks first.")
+        -- Level splits: your time at each level against your best run (Splits.lua). On the Route settings page until the
+        -- routes went (2026-11-18), with Stop run and "a run to beat" on This run; here since the owner kept them.
+        do
+            local function st() return YR:SplitsStyle() end
+            local function Style(field) return function(v) st()[field] = v YR:ApplySplitsStyle() end end
+            Section("Level splits", "your time at each level, against your best run", { icon = 236562,
+                find = "splits time level best run compare stop", master = { Opt("showSplits"), function(on) YR:ShowSplits(on) end } })
+            Row("XP per hour", S.Check(c, function() return st().rate end, Style("rate")))
+            Row("Time to ding", S.Check(c, function() return st().ding end, Style("ding")))
+            local COMPARE = { { "any", "Any run" }, { "class", "Same class" }, { "race", "Same class and race" },
+                { "route", "Same class and start route" }, { "pin", "One run I pick" } }
+            local compare
+            compare = S.Dropdown(c, 190, COMPARE, function(v)
+                YippRouteDB.splitsCompare = v ~= "any" and v or nil
+                compare:Refresh()
+                YR:ApplySplitsStyle()
+            end)
+            function compare:Refresh()
+                for _, o in ipairs(COMPARE) do if o[1] == (YippRouteDB.splitsCompare or "any") then self:SetValue(o[2]) end end
+            end
+            Row("Compare with", compare, "Which of your runs the comparison columns use: any run, only your class, your class and race,"
+                .. " or your class on the same start route (a Lean opener against Lean runs). Dwarf and Gnome count as one, since they share a start.")
+            local runPick = S.Dropdown(c, 240, function()
+                local out = {}
+                for _, r in ipairs(YR.SplitsRunList and YR.SplitsRunList() or {}) do out[#out + 1] = { r[1], r[2] } end
+                if #out == 0 then out[1] = { false, "No timed runs", S.C.muted } end
+                return out
+            end, function(k)
+                if not k then return end
+                YippRouteDB.splitsPin, YippRouteDB.splitsCompare = k, "pin"
+                compare:Refresh()
+                YR:ApplySplitsStyle()
+            end)
+            function runPick:Refresh()
+                local pin = YippRouteDB.splitsPin
+                for _, r in ipairs(YR.SplitsRunList and YR.SplitsRunList() or {}) do
+                    if r[1] == pin then return self:SetValue(r[2]) end
+                end
+                self:SetValue("Pick a run...")
+            end
+            Row("The run to compare with", runPick, "For One run I pick: your splits against that run alone, say the stress"
+                .. " test's run on launch day. Picking one turns it on")
+            Row("Level column", S.Check(c, function() return st().levelCol end, Style("levelCol")),
+                "Shows how long each level took.")
+            Row("Total column", S.Check(c, function() return st().totalCol end, Style("totalCol")),
+                "Shows your played time from level 1 at each level.")
+            Row("Vs best column", S.Check(c, function() return st().vs end, Style("vs")),
+                "Shows your total against your best run at each level: ahead in green, behind in red.")
+            Row("The ± level column", S.Check(c, function() return st().levelVs end, Style("levelVs")),
+                "Shows what each level gained or lost against the same level of your best run: -0:40 is 40"
+                .. " seconds faster.")
+            Row("Text size", RowSlider(c, 10, 24, 1, function() return st().size end, Style("size")))
+            Row("Levels listed", RowSlider(c, 1, 60, 1, function() return st().rows end, Style("rows")),
+                "How many finished levels are listed below the current one.")
+            -- Stop run: the clock and the levels stop here, so a run finished (or abandoned) is timed to that moment
+            local stop = S.Button(c, "Stop this run", function()
+                if YR:RunStopped() then YR:ResumeRun() else YR:StopRun() end
+                YR:RefreshWindow()
+            end, nil, 150)
+            function stop:Refresh() self:SetLabel(YR:RunStopped() and "Resume this run" or "Stop this run") end
+            Row("This character's run", stop, "Stop: its time and levels stop here, so a run you finished or gave up is timed to"
+                .. " that moment. Resume: it carries on, and the time it was stopped doesn't count.")
+            Row("A run to beat", S.Check(c, function() return YR:RunCounts() end, function(on) YR:SetRunCounts(on) end),
+                "Other characters' splits compare against this run. Off for a run with a mistake in it.")
+        end
         RoadSections(L, c, Section, Row, Opt)
 end)
 
--- The instance log: a window of its own, as the chat log and the loot log are (it was the Instance tracker
--- page's first view, with the tracker's settings - its switch too - behind a Settings chip at the top right:
--- the owner, 2026-10-15, "you have to press Instance tracker and then Settings"). This hour's and today's
--- counts with the wait for a free slot, and the runs.
-local LOG_W, LOG_ROWS = 900, 12
-local logWin
-local function InstanceLog()
-    if logWin then return logWin end
-    logWin = S.Window("HeadstartInstanceLog", LOG_W, 188 + LOG_ROWS * 26 + 60, "Instance log")
-    local page = logWin
-    inst.hint = S.Text(page, 12, S.C.muted)
-    inst.hint:SetPoint("TOPLEFT", 16, -60)
-    inst.hint:SetPoint("RIGHT", -16, 0)
-    inst.hint:SetJustifyH("LEFT")
-    inst.hint:SetWordWrap(false)
-    inst.hour = Stat(page, 16, -84, "This hour")
-    inst.next = Stat(page, 248, -84, "Next free slot")
-    inst.day = Stat(page, 480, -84, "Today")
-    -- what the columns are
-    local heads = CreateFrame("Frame", nil, page)
-    heads:SetPoint("TOPLEFT", 16, -166)
-    heads:SetSize(LOG_W - 32, 20)
-    for _, h in ipairs({ { 10, "ENTERED" }, { 140, "INSTANCE" }, { 440, "TIME INSIDE" }, { 550, "XP" }, { 650, "MONEY" } }) do
-        local t = S.Text(heads, 10, S.C.muted)
-        t:SetPoint("LEFT", h[1], 0)
-        t:SetText(h[2])
-    end
-    local rule = heads:CreateTexture(nil, "BORDER")
-    rule:SetPoint("BOTTOMLEFT") rule:SetPoint("BOTTOMRIGHT", -8, 0) S.Hair(rule, "h")
-    rule:SetColorTexture(unpack(S.C.line))
-    inst.empty = S.Text(page, 13, S.C.muted)
-    inst.empty:SetPoint("TOPLEFT", 26, -198)
-    inst.empty:SetText("No runs yet. Dungeons and raids you enter are listed here.")
-    inst.list = List(page, LOG_W - 32, LOG_ROWS, 26, function(r, i)
-        local e = inst.rows[i]
-        r:Select(false)
-        r.when:SetText(date("%a %d %b  %H:%M", e.entered))
-        r.name:SetText((e.name or "?") .. ((YippRouteDB.instanceAccount == true) and ("  |cff999999" .. tostring(e.char):match("^[^%-]+") .. "|r") or ""))
-        local long = (e.left or (GetServerTime and GetServerTime() or time())) - e.entered
-        r.time:SetText(YR.InstanceClock(long) .. (e.left and "" or "  |cff66ccffnow|r"))
-        r.xp:SetText((e.xp or 0) > 0 and (BreakUpLargeNumbers and BreakUpLargeNumbers(e.xp) or tostring(e.xp)) .. " XP" or "")
-        r.gold:SetText((e.money or 0) > 0 and Money(e.money) or "")
-        -- left and gone back into the same copy: one instance against the limit, said so
-        local back = e.again and (e.again == 1 and "went back in once" or ("went back in %d times"):format(e.again)) or nil
-        -- the copy's ID, where the game let it be read: two runs with one ID are one instance
-        local id = e.id and ("ID " .. e.id) or nil
-        r.flag:SetText(back and id and (back .. "  ·  " .. id) or back or id or "")
-    end, function() return inst.rows and #inst.rows or 0 end, function(r)
-        r.when = S.Text(r, 11, S.C.muted)
-        r.when:SetPoint("LEFT", 10, 0)
-        r.name = S.Text(r, 13)
-        r.name:SetPoint("LEFT", 140, 0)
-        r.name:SetWidth(290)
-        r.name:SetJustifyH("LEFT")
-        r.time = S.Text(r, 12, S.C.sub)
-        r.time:SetPoint("LEFT", 440, 0)
-        r.xp = S.Text(r, 12, S.C.sub)
-        r.xp:SetPoint("LEFT", 550, 0)
-        r.gold = S.Text(r, 12, S.C.gold or S.C.sub)
-        r.gold:SetPoint("LEFT", 650, 0)
-        r.flag = S.Text(r, 11, S.C.muted)
-        r.flag:SetPoint("RIGHT", -10, 0)
-    end)
-    inst.list:SetPoint("TOPLEFT", 16, -188)
-    local reset = S.Button(page, "Mark as reset", function() YR.InstanceResetSeen() YR:RefreshWindow() end, nil, 150)
-    reset:SetPoint("BOTTOMLEFT", 16, 14)
-    reset.tip = "Use this if you reset your instances and Headstart missed it: your next entry counts as a new instance"
-    StaticPopupDialogs["HEADSTART_CLEAR_INSTANCES"] = {
-        text = "Headstart: clear the instance log?\n\nThe listed runs and the hourly and daily counts are reset.",
-        button1 = "Clear",
-        button2 = "Cancel",
-        OnAccept = function() YR.InstanceForget() YR:RefreshWindow() end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
-    local clear = S.Button(page, "Clear the log", function() StaticPopup_Show("HEADSTART_CLEAR_INSTANCES") end, nil, 130)
-    clear:SetPoint("LEFT", reset, "RIGHT", 8, 0)
-    -- the countdown runs while the window shows
-    local wait = 0
-    page:SetScript("OnUpdate", function(_, elapsed)
-        wait = wait - elapsed
-        if wait > 0 then return end
-        wait = 1
-        if inst.Refresh then inst.Refresh() end
-    end)
-    local settings = S.Button(page, "Settings", function() YR:ShowSettingsTab("instances") end, nil, 110)
-    settings:SetPoint("BOTTOMRIGHT", -16, 14)
-    settings.tip = "The tracker's switch, its limits and what it shows on screen"
-    return logWin
-end
---- The instance log, open (and drawn).
-function YR.InstanceLogShow()
-    local w = InstanceLog()
-    w:Show()
-    inst.Refresh()
-end
---- The instance log, open or shut (/headstart instances, the on-screen icon).
-function YR.InstanceLogToggle()
-    local w = InstanceLog()
-    if w:IsShown() then w:Hide() else YR.InstanceLogShow() end
-end
 
-function inst.Refresh()
-    if not (inst.hour and logWin and logWin:IsShown()) then return end
-    local hour, day, wait = YR.InstanceCounts()
-    local perHour, perDay = YR.InstanceLimits()
-    inst.hour.value:SetText(("%d / %d"):format(hour, perHour))
-    inst.hour.value:SetTextColor(unpack(hour >= perHour and S.C.danger or hour == perHour - 1 and S.C.gold or S.C.text))
-    inst.day.value:SetText(("%d / %d"):format(day, perDay))
-    inst.day.value:SetTextColor(unpack(day >= perDay and S.C.danger or S.C.text))
-    inst.next.value:SetText(wait and YR.InstanceClock(wait) or "now")
-    inst.next.value:SetTextColor(unpack(wait and S.C.danger or S.C.green))
-    inst.next.sub:SetText(wait and "until you can go in again" or "")
-    local locks = YippRouteDB.instanceLocks
-    local last = locks and locks[#locks]
-    inst.hint:SetText(not YR.Option("instanceTrack")
-        and "The instance tracker is off, so nothing is counted. Its switch is on its page (Settings, below)."
-        or ("Each new dungeon or raid counts toward the hourly and daily limits.%s"):format(last and
-        (" The game last refused an entry at %d this hour (%s)."):format(last.hour, date("%a %H:%M", last.at)) or
-        " Limits and display: Settings, below."))
-    inst.rows = InstanceRows()
-    inst.empty:SetShown(#inst.rows == 0)
-    inst.list:Refresh()
-end
-
-local function RefreshInstances()
-    win.subtitle:SetText("")
-    inst.Refresh()
-    for _, ctl in ipairs(qolPages.instances.controls) do if ctl.Refresh then ctl:Refresh() end end
-end
-
--- Skins: another look for the game's damage meter (DamageSkin.lua) and for RestedXP's guide window
--- (RXPSkin.lua) - which look, and the Headstart look's colours. One page for both since 2026-10-14 (each
--- had its own, two small pages in the menu).
+-- Skins: another look for the game's damage meter (DamageSkin.lua), and its colours. (RestedXP's window had one too, and
+-- Edit Mode clean outlines instead of blue sheets: both taken out 2026-11-18.)
 local BuildSkins = QoLPage("skins", function(L, c, Section, Row, Opt)
         do
             Section("Damage meter skin", "a tidy top bar for the game's meter", { find = "dps details", icon = 132349,
@@ -4075,59 +2865,6 @@ local BuildSkins = QoLPage("skins", function(L, c, Section, Row, Opt)
                 YR:RefreshWindow()
             end, nil, 90))
         end
-        do
-            Section("RestedXP skin", "another look for RestedXP's window", { find = "rxp guide", icon = 134939,
-                master = MASTER.rxpSkin })
-            -- (RestedXP's own is the switch off)
-            local LOOKS = { { "headstart", "Headstart" }, { "blizzard", "Blizzard" } }
-            local look
-            look = S.Dropdown(c, 190, LOOKS, function(v)
-                if not YR.SetRXPSkin(v) then YR.Print("RestedXP isn't loaded: nothing to skin.") end
-                look:Refresh()
-            end)
-            function look:Refresh()
-                local set = YR.RXPSkinModeSet()
-                set = set ~= "off" and set or "headstart"
-                for _, o in ipairs(LOOKS) do if o[1] == set then self:SetValue(o[2]) end end
-            end
-            Row("Look", look, "Headstart: flat and dark, a thin border and one accent colour. Blizzard: the game's own frame"
-                .. " and gold titles. RestedXP's own: the theme you had before. Both looks are also in RestedXP's"
-                .. " theme list.")
-
-            L.Sub("Colours, for the Headstart look")
-            local function Accent(change)
-                if change then YippRouteDB.rxpSkinAccent = YippRouteDB.rxpSkinAccent or { unpack(YR.RXPSkinAccent()) } end
-                return YippRouteDB.rxpSkinAccent or YR.RXPSkinAccent()
-            end
-            local function Back(change)
-                if change then YippRouteDB.rxpSkinBack = YippRouteDB.rxpSkinBack or { unpack(YR.RXPSkinBack()) } end
-                return YippRouteDB.rxpSkinBack or YR.RXPSkinBack()
-            end
-            Row("Accent colour", Swatch(c, "accent", Accent, YR.RXPSkinApply),
-                "Colours the title, the current step, the scroll bar, map pins and tooltip links in the Headstart"
-                .. " look.")
-            Row("Use class colour", S.Check(c, function() return YippRouteDB.rxpSkinClass == true end, function(on)
-                YippRouteDB.rxpSkinClass = on
-                YR.RXPSkinApply()
-            end), "Uses each character's class colour as the accent.")
-            Row("Background", Swatch(c, "back", Back, YR.RXPSkinApply), "The window's fill colour and opacity.")
-            Row("Reset colours", S.Button(c, "Reset", function()
-                YippRouteDB.rxpSkinAccent, YippRouteDB.rxpSkinBack, YippRouteDB.rxpSkinClass = nil, nil, nil
-                YR.RXPSkinApply()
-                YR:RefreshWindow()
-            end, nil, 90))
-        end
-        -- (EditModeLook.lua; the owner, 2026-10-29: "de svære blå overlays ... umulig å se hvor du plasserer ting")
-        Section("Edit Mode outlines", "clean blocks, not blue sheets", { find = "edit mode overlay highlight layout move",
-            icon = 134442, master = { Opt("editModeOutline"), function(on)
-                YippRouteDB.editModeOutline = on
-                YR.EditModeLookApply()
-            end } })
-        Row("About the outlines", S.Text(c, 12, S.C.muted),
-            "In the game's Edit Mode each element is a clean dark block instead of the large blue sheet: a thin edge in"
-            .. " Headstart's colour and its name small in the middle. The edge turns white under the mouse; the one you"
-            .. " picked has a full-colour edge and says where it stands, in pixels from the middle of the screen, as you"
-            .. " drag it. Off: Blizzard's sheets.")
 end)
 
 -- Chat: Blizzard's buttons beside the chat (BarHide.lua), and the whisper sound (Whisper.lua).
@@ -4248,6 +2985,13 @@ local BuildWindows = QoLPage("windows", function(L, c, Section, Row, Opt)
             YR.MoverReset("bag")
             YR.MoverReset("reagentBag")
         end, nil, 90), "Both bags open where Blizzard puts them again.")
+
+        -- (NpcMarkers.lua: the game's own layout puts the icon under Forever's level badge - the owner, 2026-11-10)
+        Section("Nameplate crowd control", "beside the level, not under it", { find = "nameplate sap stun cc level", icon = 132310,
+            master = { Opt("plateCC"), function(on) YippRouteDB.plateCC = on YR.ApplyParts() end } })
+        Row("About it", S.Text(c, 12, S.C.muted),
+            "The game shows a Sap, stun or fear on an enemy's nameplate as an icon at the right end of its health bar,"
+            .. " where the level badge covers it. On, the icon sits to the right of the level instead.")
 end)
 
 -- Talents: the talent window (TalentFade.lua: see-through, size, moving it) and the talent builds (Talents.lua).
@@ -4376,13 +3120,13 @@ local function HomeFeatures()
                 Toggle("npcMarkers", function() YR.ApplyParts() end)),
             F(132049, "Quests on NPC tooltips", "What an NPC has for you, when you hover it.", "quests",
                 "Quests on NPC tooltips", Toggle("questTips", function() YR.ApplyParts() end)),
-            F(134327, "Quest sharing", "Share your quests, accept your party's.", "quests", "Quest sharing",
-                MASTER.questShare[1], MASTER.questShare[2]),
             F(132739, "Quest rewards", "A reward picked and the quest handed in, up to a level.", "quests", "Quest rewards",
                 function() return YR:RewardSettings().on == true end, function(on) YR:RewardSettings().on = on end),
             F(134939, "Journey", "Your road logged: distance, time, gold, loot.", "journey", "Journey",
                 function() return YippRouteDB.journey ~= false end,
                 function(on) if on then YippRouteDB.journey = nil else YippRouteDB.journey = false end YR.ApplyParts() end),
+            F(236562, "Level splits", "Your time at each level, against your best run.", "journey", "Level splits",
+                Toggle("showSplits", function(on) YR:ShowSplits(on) end)),
             F(132239, "Flight timer", "Time left while you fly.", "journey", "Flight timer",
                 Toggle("flightTimer", function(on) YR:SetFlightTimer(on) end)),
             F(134440, "Boat timer", "When the boat at your dock leaves.", "journey", "Boat timer",
@@ -4391,32 +3135,23 @@ local function HomeFeatures()
                 Toggle("camp", function(on) YR.SetCampIcon(on) end)),
             F(134376, "Reminders", "Trainer, talent points and repairs, said in time.", "reminders", "Reminders",
                 MASTER.reminders[1], MASTER.reminders[2]),
-            F(133685, "Craftable items", "Says when you can make stones, oils or bandages.", "reminders", "Craftable items",
-                Toggle("craftRemind")),
-            F(134441, "Level-up screenshot", "A screenshot every time you level.", "reminders", "Level-up screenshot",
-                Toggle("levelShot")),
             F(136101, "Level-up workout", "Push-ups when you level, for fun and fitness.", "reminders", "Level-up workout",
                 Toggle("workout", function() YR.ApplyParts() end)),
-            F(134237, "Instance tracker", "Dungeon entries counted against the limits.", "instances", "Instance tracker",
-                Toggle("instanceTrack", function() if YR.InstanceHudApply then YR.InstanceHudApply() end end)),
+            F(132836, "Profession cooldowns", "Salt Shaker, Mooncloth, transmutes: told when ready.", "reminders",
+                "Profession cooldowns", Toggle("profCooldowns", function() YR.SettingChanged() end)),
             talents,
-        },
-        { "Automation",
-            F(133741, "Auto-train", "Buys your class's spells as the trainer opens.", "trainer", "Class trainer",
-                Toggle("autoTrain", function() YR:SyncRxpTrainer() end)),
-            F(133785, "Restock", "Buys reagents, ammo and your list at vendors.", "vendors", "Restock", Toggle("restock")),
-            F(133639, "Bank deposit", "A Deposit button that moves mats and recipes to the bank.", "bags", "Bank deposit", Toggle("bankButton", YR.SetBankButton)),
-            F(133471, "Mail to alt", "Sends mats and recipes to another character.", "bags", "Mail to alt",
-                function() return YR.OptionSet("mailButton") end, YR.SetMailButton),
         },
         { "Loot & gear",
             F(136246, "Glimmer", "Herbs, ore, chests and quest objects light up.", "glimmer", "Glimmer",
                 Toggle("glimmer", function() YR.SettingChanged() end)),
+            F(133939, "Herb and ore tracking", "Find Herbs and Find Minerals take turns.", "glimmer", "Herb and ore tracking",
+                Toggle("trackSwap", function() YR.SettingChanged() end)),
+            F(237381, "Minimap node pins", "A herb or ore you hover on the minimap stays until you get there.", "glimmer",
+                "Minimap node pins", Toggle("nodePins", function() YR.SettingChanged() end)),
             F(133784, "Loot feed", "Recent loot, in lines that fade.", "loot", "Loot feed",
                 Toggle("lootFeed", function() YR.LootFeedApply() end)),
-            F(132739, "Upgrade estimate", "DPS and toughness change on item tooltips.", "gear", "Upgrade estimate",
-                Toggle("simTooltip")),
-            F(133071, "Upgrade alerts", "Says when loot beats what you wear.", "gear", "Upgrade alerts", Toggle("upgrades")),
+            F(237281, "Gold farm", "What your farming earns an hour, priced with TSM.", "loot",
+                "Gold farm", Toggle("goldFarm", function() YR.GoldFarmApply() end)),
             F("Interface\\Icons\\INV_Misc_Bag_09", "Characters", "Bags, bank and gold of your other characters.", "alts",
                 "Characters", Toggle("alts")),
         },
@@ -4429,8 +3164,6 @@ local function HomeFeatures()
                 MASTER.whisperSound[1], MASTER.whisperSound[2]),
             F(134149, "Accept invites", "Group invites accepted, and who whispers \"inv\" invited.", "group", "Invites",
                 MASTER.invites[1], MASTER.invites[2]),
-            F(134149, "Invite & Leave buttons", "Group up for a kill, and leave again.", "group", "Invite and Leave buttons",
-                Toggle("groupBar", function(on) YR.SetGroupBar(on) end)),
             F(133884, "Quest group finder", "Ask chat for a group, see who answers.", "group", "Quest group finder",
                 Toggle("questLFG")),
         },
@@ -4453,25 +3186,18 @@ local function HomeFeatures()
                 function(on) YR.SwingDB().cast = on or nil YR.ApplyParts() YR.SwingApply() end),
             F(133434, "Trinket buttons", "Your trinkets on screen. Click one to swap.", "trinkets", "Trinket buttons",
                 Toggle("trinketBar", function(on) YR.ShowTrinketBar(on) end)),
-            F(133437, "Trinket auto-swap", "Swaps trinkets in by your own rules.", "trinkets", "Trinket auto-swap",
-                function() return YippRouteDB.trinketAuto == true end,
-                function(on) YippRouteDB.trinketAuto = on if YR.TrinketPaint then YR.TrinketPaint() end end),
-            F(237274, "Death recap", "What killed you, shown when you die.", "recap", "Death recap",
-                Toggle("deathRecap", function() YR.RecapApply() end)),
         },
         { "Blizzard's UI",
             F(133633, "Bag bar and micro menu", "Hidden, or shown on mouseover.", "windows", "Bag bar and micro menu",
                 MASTER.bagBars[1], MASTER.bagBars[2]),
             F(134063, "Window scale", "Blizzard's windows smaller or larger.", "windows", "Window scale",
                 MASTER.windowScale[1], MASTER.windowScale[2]),
+            F(132310, "Nameplate crowd control", "A Sap or stun beside the level, not under it.", "windows",
+                "Nameplate crowd control", Toggle("plateCC", function() YR.ApplyParts() end)),
             F(136243, "Talent window", "See-through and movable.", "talents", "Talent window",
                 MASTER.talentWin[1], MASTER.talentWin[2]),
             F(132349, "Damage meter skin", "A tidy top bar for the game's damage meter.", "skins", "Damage meter skin",
                 MASTER.dmgSkin[1], MASTER.dmgSkin[2]),
-            F(134939, "RestedXP skin", "Another look for RestedXP's window.", "skins", "RestedXP skin",
-                MASTER.rxpSkin[1], MASTER.rxpSkin[2]),
-            F(134442, "Edit Mode outlines", "Clean blocks in Edit Mode, not blue sheets.", "skins", "Edit Mode outlines",
-                Toggle("editModeOutline", function() YR.EditModeLookApply() end)),
         },
         { "Character setup", setup },
     }
@@ -4751,20 +3477,20 @@ function YR.SettingsMenuFits() return settings.navBottom, PH end
 -- 2026-10-15: "All features has another grouping than the menu - what is best?"; one map to learn, not two).
 -- Every page is named after the thing it is about, the name a player would look for, and one thing has one place.
 -- QoL, what Headstart does for you:
---   Levelling       the quest helpers, sharing and rewards; the journey and its timers; reminders; instances
---   Automation      what acts for you: the class trainer, restock, the bank and mail
---                   (nothing on without the player knowing)
---   Loot & gear     Glimmer, the loot feed and log, upgrades, your other characters
---   Social          chat; invites, the Invite and Leave buttons and the quest group finder
+--   Levelling       the quest helpers and rewards; the journey and its timers; reminders
+--   Loot & gear     Glimmer and herb and ore tracking, the loot feed and log, your other characters
+--   (Automation - the class trainer, restock, the bank and mail - and upgrades, instances and the death recap were
+--   taken out 2026-11-18: the owner kept what he plays with.)
+--   Social          chat; invites and the quest group finder
 --   Headstart       General: cinematics, Headstart's minimap button, the colour of its windows (last: not a feature)
 -- Interface, what it puts on your screen and does to Blizzard's:
---   On screen       the XP bar, combat bars, trinkets, the death recap
---   Blizzard's UI   Blizzard's bars and windows, the talent window and builds, skins for the damage meter and RestedXP
+--   On screen       the XP bar, combat bars, trinkets
+--   Blizzard's UI   Blizzard's bars and windows, the talent window and builds, a skin for the damage meter
 -- (Regrouped 2026-10-14 at the owner's asking; the small pages merged and Quality of life's switch moved to All
 -- features the same day; General, Automation and one grouping for both on 2026-10-15; the Interface tab, the
 -- Quests and Talents pages, invites to Group and General last on 2026-10-20: "better sidebar groups".)
 -- Each page says what is on it under its name (its sections, as links: PageHead).
-local BuildLibrary, RefreshLibrary, BuildBuilds, RefreshBuilds          -- (made in a block of their own, below)
+local BuildBuilds, RefreshBuilds          -- (made in a block of their own, below)
 local CATEGORIES = {
     -- QoL: what Headstart does for you
     { key = "home", tab = "qol", label = "All features", build = BuildHome, refresh = RefreshHome, icon = "Interface\\AddOns\\Headstart\\art\\logo",
@@ -4773,44 +3499,34 @@ local CATEGORIES = {
     { group = "Levelling", tab = "qol" },
     { key = "quests", label = "Quests", build = BuildQuests, refresh = QoLRefresh("quests", RefreshRewards), icon = 236664,
       status = function() return YR.Option("waypoint") or YR.Option("questItems") or YR.Option("npcMarkers") or YR.Option("questTips")
-          or YippRouteDB.shareAll == true or YR.AcceptFromSet() ~= "off" or YR:RewardSettings().on == true end,
+          or YR:RewardSettings().on == true end,
       scope = "Every character; quest rewards per class",
-      desc = "Your map pin in the world, quest items a click away, quest mobs marked, quests on tooltips, sharing and rewards." },
+      desc = "Your map pin in the world, quest items a click away, quest mobs marked, quests on tooltips and rewards." },
     -- (a Levelling tab page for a day, 2026-10-21, then here: "keep Levelling, and move Talents in" - the owner)
     { key = "builds", label = "Talents", build = function(f) BuildBuilds(f) end, refresh = function() RefreshBuilds() end, icon = 132222,
       status = function() return YR.TalentFollowed and YR.TalentFollowed() ~= nil end,
       scope = "Every character; the build you follow per character",
       desc = "What to take at each level. Follow a build, and the talent points notice says which talent is next." },
     { key = "journey", label = "Journey", build = BuildJourney, refresh = QoLRefresh("journey"), icon = 134939,
-      status = function() return YippRouteDB.journey ~= false or YR.Option("flightTimer") or YR.Option("camp") or YR.Option("boatTimer") end,
-      scope = "Every character; each has its own journey",
-      desc = "Your road as a story, the flight and boat timers, and the camp icon." },
+      status = function() return YippRouteDB.journey ~= false or YR.Option("showSplits") or YR.Option("flightTimer") or YR.Option("camp")
+          or YR.Option("boatTimer") end,
+      scope = "Every character; each has its own journey and run",
+      desc = "Your road as a story, your level splits, the flight and boat timers, and the camp icon." },
     { key = "reminders", label = "Reminders", build = BuildReminders, refresh = QoLRefresh("reminders"), icon = 134376,
-      status = function() return YR.Option("remindTrainer") or YR.Option("remindTalents") or YR.Option("durability") or YR.Option("craftRemind") or YR.Option("levelShot") or YR.Option("workout") end, scope = "Every character on this account",
-      desc = "Said when something needs doing: the trainer, talent points to spend (on screen), repairs, items to craft, a workout as you level." },
-    { key = "instances", label = "Instance tracker", build = BuildInstanceSettings, refresh = RefreshInstances, icon = 134237,
-      status = function() return YR.Option("instanceTrack") end, scope = "Every character on this account",
-      desc = "The dungeons and raids you entered this hour and today, against the limits." },
-    { group = "Automation" },
-    { key = "trainer", label = "Class trainer", build = BuildTrainer, refresh = function() trainer.refresh() end, icon = 133741,
-      status = function() return YR.Option("autoTrain") end, scope = function() return "Every " .. (UnitClass("player") or "character") .. " on this account" end,
-      desc = "Buys your class's spells as the trainer opens, as far as your gold goes above what you keep." },
-    { key = "vendors", label = "Vendors & restock", build = BuildVendors, refresh = QoLRefresh("vendors"), icon = 133785,
-      status = function() return YR.Option("restock") end, scope = "Every character on this account",
-      desc = "Reagents, ammo and your own list bought back up to the count you keep." },
-    { key = "bags", label = "Bank & mail", build = BuildBags, refresh = QoLRefresh("bags"), icon = 133633,
-      status = function() return YR.Option("bankButton") or YR.Option("mailButton") end, scope = "Every character on this account",
-      desc = "Crafting mats and recipes moved to the bank, or mailed to another character." },
+      status = function() return YR.Option("remindTrainer") or YR.Option("remindTalents") or YR.Option("durability") or YR.Option("workout")
+          or YR.Option("profCooldowns") end, scope = "Every character on this account",
+      desc = "Said when something needs doing: the trainer, talent points to spend (on screen), repairs, a workout as you level,"
+          .. " profession cooldowns." },
     { group = "Loot & gear" },
-    { key = "glimmer", label = "Glimmer", build = BuildGlimmer, refresh = QoLRefresh("glimmer"), icon = 136246,
-      status = function() return YR.Option("glimmer") end, scope = "Every character on this account",
-      desc = "Herbs, ore, chests, quest objects and your bobber light up as you walk up to them." },
-    { key = "loot", label = "Loot feed & log", build = BuildLoot, refresh = QoLRefresh("loot"), icon = 133784,
-      status = function() return YR.Option("lootFeed") end, scope = "Every character; the log per character",
-      desc = "Recent loot as lines on screen, and a log with session totals." },
-    { key = "gear", label = "Upgrades", build = BuildGear, refresh = QoLRefresh("gear"), icon = 132739,
-      status = function() return YR.Option("simTooltip") or YR.Option("upgrades") end, scope = "Every character on this account",
-      desc = "Upgrades in your bags pointed out, and what an item would change for you." },
+    { key = "glimmer", label = "Glimmer & tracking", build = BuildGlimmer, refresh = QoLRefresh("glimmer"), icon = 136246,
+      status = function() return YR.Option("glimmer") or YR.Option("trackSwap") or YR.Option("nodePins") end,
+      scope = "Every character on this account",
+      desc = "Herbs, ore, chests, quest objects and your bobber light up as you walk up to them, herb and ore tracking take"
+          .. " turns, and a node you hover on the minimap stays as a pin." },
+    { key = "loot", label = "Loot & gold farm", build = BuildLoot, refresh = QoLRefresh("loot"), icon = 133784,
+      status = function() return YR.Option("lootFeed") or YR.Option("goldFarm") end,
+      scope = "Every character; the log and the gold farm session per character",
+      desc = "Recent loot as lines on screen, a log with session totals, and what your farming earns an hour." },
     { key = "alts", label = "Other characters", build = BuildAlts, refresh = QoLRefresh("alts"), icon = "Interface\\Icons\\INV_Misc_Bag_09",
       status = function() return YR.Option("alts") end, scope = "Every character on this account",
       desc = "The bags, bank and gold of your other characters." },
@@ -4820,10 +3536,10 @@ local CATEGORIES = {
           or YippRouteDB.whisperSound ~= nil or YR.Option("chatLog") end, scope = "Every character on this account",
       desc = "A chat log to search and copy from, a whisper sound, and fewer buttons beside chat." },
     { key = "group", label = "Group", build = BuildGroup, refresh = QoLRefresh("group"), icon = 134149,
-      status = function() return YR.AcceptInvitesSet() ~= "off" or YR.WhisperInviteSet() ~= "off" or YR.Option("groupBar") or YR.QuestLFGOn() end,
+      status = function() return YR.AcceptInvitesSet() ~= "off" or YR.WhisperInviteSet() ~= "off" or YR.QuestLFGOn() end,
       scope = "Every character on this account",
-      desc = YR.QuestLFGAvailable and "Invites accepted and sent on a whisper, Invite and Leave buttons, and a group finder for your quests."
-          or "Invites accepted and sent on a whisper, and Invite and Leave buttons." },
+      desc = YR.QuestLFGAvailable and "Invites accepted and sent on a whisper, and a group finder for your quests."
+          or "Invites accepted and sent on a whisper." },
     { group = "Headstart" },
     { key = "general", label = "General", build = BuildGeneral, refresh = QoLRefresh("general"), icon = 134064,
       status = function() return YR.Option("skipCinematic") end, scope = "Every character on this account",
@@ -4836,13 +3552,10 @@ local CATEGORIES = {
     { key = "swing", label = "Combat bars", build = BuildSwing, refresh = QoLRefresh("swing"), icon = "Interface\\Icons\\INV_Sword_04",
       status = function() return YR.SwingOn() or YippRouteDB.powerFlashOff == true end, scope = "Which bars show per character; the look for all",
       desc = "Swing timer, health, power, cast and range bars, and Blizzard's resource bar without the spend flash." },
-    { key = "trinkets", label = "Trinkets & gear sets", build = BuildTrinkets, refresh = QoLRefresh("trinkets", RefreshTrinkets),
-      icon = 133434, status = function() return YR.Option("trinketBar") or YippRouteDB.trinketAuto == true end,
-      scope = "Every character; the swap order per character",
-      desc = "Trinket buttons, automatic trinket swaps, and key bindings for equipment sets." },
-    { key = "recap", label = "Death recap", build = BuildRecap, refresh = QoLRefresh("recap"), icon = 237274,
-      status = function() return YR.Option("deathRecap") end, scope = "Every character on this account",
-      desc = "What killed you and the hits before it, shown when you die." },
+    { key = "trinkets", label = "Trinkets & gear sets", build = BuildTrinkets, refresh = QoLRefresh("trinkets"),
+      icon = 133434, status = function() return YR.Option("trinketBar") end,
+      scope = "Every character on this account",
+      desc = "Trinket buttons, and key bindings for equipment sets." },
     { group = "Blizzard's UI" },
     { key = "windows", label = "Bars & windows", build = BuildWindows, refresh = QoLRefresh("windows"), icon = 136243,
       status = function() return YippRouteDB.moveBag == true or YippRouteDB.moveReagentBag == true
@@ -4855,8 +3568,8 @@ local CATEGORIES = {
       scope = "Every character on this account",
       desc = "The talent window see-through, larger or smaller, movable, and open before level 10." },
     { key = "skins", label = "Skins", build = BuildSkins, refresh = QoLRefresh("skins"), icon = 132906,
-      status = function() return YR.DamageSkinMode() ~= "off" or YR.RXPSkinMode() ~= "off" end, scope = "Every character on this account",
-      desc = "Another look for the game's damage meter and for RestedXP's guide window." },
+      status = function() return YR.DamageSkinMode() ~= "off" end, scope = "Every character on this account",
+      desc = "Another look for the game's damage meter." },
 }
 -- each page is on the tab of the group it is under
 do
@@ -4883,10 +3596,10 @@ end
 -- the camps too).
 local CATEGORY_ALIAS = { qol = "home", main = "home", start = "home", rxpskin = "skins", dmgskin = "skins", camps = "journey",
     rewards = "quests", invites = "group", waypoint = "quests", interface = "xpbar",
-    talentwin = "talents", talentbuilds = "builds", death = "recap", characters = "alts" }
+    talentwin = "talents", talentbuilds = "builds", characters = "alts" }
 
 -- A main switch at the top of a side menu: its name, the switch at the right, and what it does when you
--- point at it. QoL's menu has Quality of life, Levelling's has Routes.
+-- point at it. QoL's menu has Quality of life, Character setup's has its own.
 local function MasterRow(side, width, label, get, set, tip)
     local r = CreateFrame("Frame", nil, side)
     r:SetSize(width - 24, 30)
@@ -5232,192 +3945,16 @@ local function RefreshSettings()
     end
 end
 
--- (All routes and Talents: their own block, under Lua's two hundred names at a time in one file; their names are
+-- (Talents: its own block, under Lua's two hundred names at a time in one file; its names are
 -- declared above CATEGORIES)
 do
--- ---------------------------------------------------------------------------
--- All routes: every route of this character's race and class (or every race's), by level, each with how far you are
--- in it and what it is to you; load it in RestedXP. Shown only with a routes addon installed (PAGES). (They were
--- a list folded by level in the menu beside the pages: the owner, 2026-10-21, "the sidebar is confusing".)
--- ---------------------------------------------------------------------------
-local lib = { rows = {}, heads = {} }
-local LIB_ROW, LIB_HEAD = 40, 28
-
--- "12-14 Loch Modan (Dwarf/Gnome)": "12-14", "Loch Modan", "Dwarf/Gnome", 12
-local function RouteParts(key)
-    local name = YR.GuideName(key)
-    local range, zone = name:match("^(%d+%-%d+)%s+(.+)$")
-    zone = (zone or name):gsub("%s*%(Launch%)", "")
-    return range or "", (zone:gsub("%s*%b()", "")), zone:match("%((.-)%)"), tonumber(range and range:match("^%d+")) or 0
-end
-
-local function Hex(c) return ("%02x%02x%02x"):format(c[1] * 255, c[2] * 255, c[3] * 255) end
-
-local function LoadRoute(key, first)
-    local ok, why = YR.LoadRouteAt(key, first)
-    YR.Print(ok and ("loaded %s at step %d."):format(YR.GuideName(key), first or 1) or why)
-    YR:RefreshWindow()
-end
-
-local function LibraryRow(c, w)
-    local r = CreateFrame("Button", nil, c)
-    r:SetSize(w, LIB_ROW)
-    r.hl = S.Fill(r, S.C.hover)
-    r.hl:Hide()
-    r.line = r:CreateTexture(nil, "BORDER")
-    r.line:SetPoint("TOPLEFT")
-    r.line:SetPoint("TOPRIGHT")
-    S.Hair(r.line, "h")
-    S.Set(r.line, S.C.line)
-    r.range = S.Text(r, 12, S.C.sub)
-    r.range:SetPoint("LEFT", 14, 0)
-    r.name = S.Text(r, 14)
-    r.name:SetPoint("LEFT", 66, 0)
-    r.name:SetPoint("RIGHT", r, "LEFT", w - 350, 0)
-    r.quests = S.Text(r, 13, S.C.muted)
-    r.quests:SetPoint("LEFT", w - 340, 0)
-    r.state = StateLight(r)
-    r.state:SetPoint("LEFT", w - 236, 0)
-    r.load = S.Button(r, "Load", function() if r.first then LoadRoute(r.key, r.first) end end, nil, 56)
-    r.load:SetHeight(26)
-    r.load:SetPoint("RIGHT", -8, 0)
-    r.load.tip = "Load it in RestedXP, at the first step you haven't done"
-    -- lit under the mouse, over its buttons too
-    local function Leave() if not r:IsMouseOver() then r.hl:Hide() end end
-    r:SetScript("OnEnter", function() r.hl:Show() end)
-    r:SetScript("OnLeave", Leave)
-    for _, b in ipairs({ r.load }) do
-        b:HookScript("OnEnter", function() r.hl:Show() end)
-        b:HookScript("OnLeave", Leave)
-    end
-    return r
-end
-
-local function LibraryHead(c, w)
-    local h = CreateFrame("Frame", nil, c)
-    h:SetSize(w, LIB_HEAD)
-    S.Fill(h, S.C.stripe)
-    h.line = h:CreateTexture(nil, "BORDER")
-    h.line:SetPoint("TOPLEFT")
-    h.line:SetPoint("TOPRIGHT")
-    S.Hair(h.line, "h")
-    S.Set(h.line, S.C.line)
-    h.text = S.Text(h, 11, S.C.muted)
-    h.text:SetPoint("BOTTOMLEFT", 14, 6)
-    return h
-end
-
-function BuildLibrary(page)
-    lib.head = LevelHead(page)
-    -- this character's routes, or every race's (YippRouteDB.allRoutes)
-    lib.seg = Segmented(page, "Mine", "Every race", function() return not YippRouteDB.allRoutes end, function(mine)
-        YippRouteDB.allRoutes = (not mine) or nil
-        YR:RefreshWindow()
-    end)
-    lib.seg:SetPoint("RIGHT", page, "TOPRIGHT", -24, -31)
-    local top = -(TITLE_H + 12)
-    local h = PH - TITLE_H - 12 - 58
-    local panel = CreateFrame("Frame", nil, page)
-    panel:SetPoint("TOPLEFT", 16, top)
-    panel:SetSize(PW - 40, h)
-    Panel(panel, true)
-    lib.area = S.ScrollArea(panel, PW - 42, h - 8)
-    lib.area:SetPoint("TOPLEFT", 1, -4)
-    lib.cw = PW - 42 - 14                       -- (its content's width: the scroll bar beside it)
-    lib.none = S.Text(panel, 13, S.C.sub)
-    lib.none:SetPoint("CENTER")
-    lib.none:SetWidth(PW - 140)
-    lib.none:SetWordWrap(true)
-    lib.none:SetJustifyH("CENTER")
-    lib.none:SetText("No routes for this character. Every race lists them all.")
-end
-
-function RefreshLibrary()
-    win.subtitle:SetText("")
-    local race, class = UnitRace("player"), UnitClass("player")
-    lib.seg.first:SetLabel(("%s %s"):format(race or "", class or ""))
-    lib.seg:Refresh()
-    local mine = YR.MyRoutes()
-    local all = YippRouteDB.allRoutes or not next(mine)
-    local list = {}
-    for _, g in ipairs(YR.shipped or {}) do
-        if all or mine[g.key] then
-            local range, short, qual, from = RouteParts(g.key)
-            list[#list + 1] = { key = g.key, range = range, short = short, qual = qual, from = from }
-        end
-    end
-    table.sort(list, function(a, b) if a.from ~= b.from then return a.from < b.from end return a.short < b.short end)
-    lib.head:Set({ icon = 237381, title = "All routes", right = lib.seg:GetWidth() + 12,
-        desc = all and ("%d routes for every race. Load one in RestedXP, or open it to change its steps."):format(#list)
-            or ("%d routes for a %s %s. Load one in RestedXP, or open it to change its steps."):format(#list, race or "", class or "") })
-    local best = YR.WhereNextBest and YR.WhereNextBest()
-    local w = lib.cw
-    local y, bracket, nr, nh = 0, nil, 0, 0
-    local qualHex = Hex(S.C.muted)
-    for _, e in ipairs(list) do
-        local b = math.floor(e.from / 10) * 10
-        if b ~= bracket then
-            bracket, nh = b, nh + 1
-            local hd = lib.heads[nh] or LibraryHead(lib.area.content, w)
-            lib.heads[nh] = hd
-            hd:ClearAllPoints()
-            hd:SetPoint("TOPLEFT", 0, y)
-            hd.line:SetShown(y ~= 0)
-            hd.text:SetText(("LEVELS %d-%d"):format(math.max(b, 1), b + 10))
-            hd:Show()
-            y = y - LIB_HEAD
-        end
-        nr = nr + 1
-        local r = lib.rows[nr] or LibraryRow(lib.area.content, w)
-        lib.rows[nr] = r
-        r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", 0, y)
-        r:Show()
-        r.key = e.key
-        local p = YR.RouteProgressKept and YR.RouteProgressKept(e.key) or { total = 0, done = 0, left = 0 }
-        r.first = p.first
-        local done = p.total > 0 and p.left == 0
-        r.range:SetText(e.range)
-        r.range:SetTextColor(unpack(done and S.C.muted or S.C.sub))
-        r.name:SetText(e.short .. ((all and e.qual) and ("  |cff" .. qualHex .. e.qual .. "|r") or ""))
-        r.name:SetTextColor(unpack(done and S.C.muted or S.C.text))
-        r.quests:SetText(p.total == 0 and "" or done and ("All %d done"):format(p.total)
-            or p.done > 0 and ("%d of %d done"):format(p.done, p.total) or ("%d quests"):format(p.total))
-        local text, color
-        if YR.RouteLoaded and YR.RouteLoaded(e.key) then text, color = "In RestedXP", S.C.green
-        elseif YR:HasUpdate(e.key) then text, color = "Update waiting", S.C.accent
-        elseif YR:IsCustom(e.key) then text, color = "Your version", S.C.gold
-        elseif best and best.key == e.key then text, color = "Take this one", S.C.on
-        elseif done then text = "Done" end
-        r.state:Set(text or "", color)
-        r.state.dot:SetShown(color ~= nil)
-        r.load:SetEnabled(r.first ~= nil)
-        r.canLoad = r.first ~= nil
-        y = y - LIB_ROW
-    end
-    for i = nr + 1, #lib.rows do lib.rows[i]:Hide() end
-    for i = nh + 1, #lib.heads do lib.heads[i]:Hide() end
-    lib.area.content:SetHeight(math.max(10, -y + 4))
-    if lib.area.UpdateBar then lib.area:UpdateBar() end
-    lib.none:SetShown(#list == 0)
-end
---- For the tests: All routes' rows as shown - { key, name, quests, state, load (it can be loaded) }.
-function YR.LibraryShown()
-    local out = {}
-    for _, r in ipairs(lib.rows) do
-        if r:IsShown() then
-            out[#out + 1] = { key = r.key, name = r.name:GetText(), quests = r.quests:GetText(), state = r.state.text:GetText(), load = r.canLoad }
-        end
-    end
-    return out
-end
-
 -- ---------------------------------------------------------------------------
 -- Talents: Headstart's builds for a class (Talents.lua) - its three trees with each talent's points, and what to take
 -- at each level beside them - and one followed on this character (the talent points notice then says what is next).
 -- A card on Interface's Talents page until 2026-10-21; the talent window's own settings stay there (Talent window).
 -- ---------------------------------------------------------------------------
 local builds = { cells = {}, tabs = {}, rows = {} }
+local function Hex(c) return ("%02x%02x%02x"):format(c[1] * 255, c[2] * 255, c[3] * 255) end   -- (a colour for |cff)
 local CELL, CELL_GAP, TREE_GAP = 30, 8, 22     -- a talent's icon, the room between two, and between two trees
 local ORDER_ROW = 26
 
@@ -5715,25 +4252,6 @@ end
 end
 
 -- ---------------------------------------------------------------------------
--- Route settings: a Levelling page, under a heading like QoL's pages
--- ---------------------------------------------------------------------------
-local ROUTE_PAGE = { icon = 134063, label = "Route settings", scope = "Every character on this account",
-    desc = "Routes, group play, run recording and level splits." }
-
-local function BuildRoutePage(page)
-    PageHead(page)(ROUTE_PAGE)
-    local f = CreateFrame("Frame", nil, page)
-    f:SetPoint("TOPLEFT", 0, -TITLE_H)
-    f:SetPoint("BOTTOMRIGHT")
-    BuildRouteSettings(f)
-end
-
-local function RefreshRoutePage()
-    win.subtitle:SetText("")
-    RefreshRouteSettings()
-end
-
--- ---------------------------------------------------------------------------
 -- A tab that is switched off: what it is, and its switch. Nothing else of the tab is shown.
 --   o: icon, title, text, get(), set(on), state() (the line under the title), reload() (whether to
 --   offer a reload now)
@@ -5768,19 +4286,6 @@ local function OffCard(page, o)
         reload:SetShown(o.reload ~= nil and o.reload() and true or false)
     end
     return f
-end
-
--- Levelling with the routes off: only that.
-local routesOff
-local routesWere                -- the routes switch as it was when the window was made (a change takes a reload)
-local function BuildRoutesOff(page)
-    routesOff = OffCard(page, { icon = "Interface\\Icons\\INV_Misc_Map_01", title = "Routes",
-        text = "Records your runs (This run, and the level splits), and helps with a RestedXP guide: skip a quest,"
-            .. " release at a death skip, the level pace box, and keeping and buying the items a route needs.\n\nWhile"
-            .. " off, none of it runs and nothing is shown. Account-wide. Takes a /reload.",
-        get = function() return YR.RoutesOn() end, set = YR.SetRoutesOn,
-        state = function() return YR.RoutesOn() and "On - reload to load the routes" or "Off" end,
-        reload = function() return YR.RoutesOn() ~= routesWere end })
 end
 
 -- Character setup: its own tab. On: the page. Off (or its addon not there): only the switch.
@@ -5825,40 +4330,22 @@ local function RefreshSetupPage()
 end
 
 -- ---------------------------------------------------------------------------
--- The window: four tabs at the top - QoL, Interface, Levelling, Character setup - each with its own menu down the left
+-- The window: three tabs at the top - QoL, Interface, Character setup - each with its own menu down the left
 -- ---------------------------------------------------------------------------
 -- tab: which top tab a page is under ("settings" is QoL's and Interface's, as the page showing on it is: TabOf).
--- nav: in Levelling's menu (true: top down; "foot": at its foot); under: the menu's page it belongs to; routes: the
--- routes' own - while they are off, the page that switches them on in its place; installed: only with a routes addon
--- installed (YR.shipped) - without one, not in the menu, and This run in its place.
 local PAGES = {
-    -- Next route and All routes: the routes' own, shown only with a routes addon installed (installed: the owner,
-    -- 2026-10-29, "hent dem tilbake bare med rutene installert") - without one they have nothing to show
-    { key = "where", tab = "levelling", nav = true, routes = true, installed = true, label = "Next route", icon = 132181,
-      build = function(page)
-          YR.BuildWherePage(page, { head = LevelHead, panel = Panel, light = StateLight, clock = Clock, width = PW, top = TITLE_H })
-      end, refresh = function() win.subtitle:SetText("") YR.RefreshWherePage() end },
-    { key = "library", tab = "levelling", nav = true, routes = true, installed = true, label = "All routes", icon = 237381,
-      build = BuildLibrary, refresh = RefreshLibrary },
-    { key = "run", tab = "levelling", nav = true, routes = true, label = "This run", icon = 134376, build = BuildRun, refresh = RefreshRun },
-    -- (the menu says Settings: under the Levelling tab it can be no other's - the owner, 2026-10-15; the page's
-    -- heading still says Route settings)
-    { key = "route", tab = "levelling", nav = "foot", routes = true, label = "Settings", icon = 134063, build = BuildRoutePage,
-      refresh = RefreshRoutePage },
-    { key = "routesoff", tab = "levelling", build = BuildRoutesOff, refresh = function() win.subtitle:SetText("") routesOff:Refresh() end },
     { key = "settings", tab = "qol", build = BuildSettings, refresh = RefreshSettings },
     { key = "setup", tab = "setup", build = BuildSetupPage, refresh = RefreshSetupPage },
 }
 local PAGE_TAB, PAGE_BY = {}, {}
 for _, p in ipairs(PAGES) do PAGE_TAB[p.key], PAGE_BY[p.key] = p.tab, p end
-local lastLevelling          -- the Levelling page last shown, for coming back to that tab
 local function TabOf(key)
     if key == "settings" then return CategoryTab(settings.tab) end
     return PAGE_TAB[key]
 end
 function YR.WindowTab() return TabOf(current) end      -- for the tests
 function YR.WindowPage() return current end
---- Whether the window is up on this page (a Levelling one, or a QoL or Interface page by its key).
+--- Whether the window is up on this page (Character setup, or a QoL or Interface page by its key).
 function YR.WindowShowing(key)
     return (win and win:IsShown() and (current == key or (current == "settings" and settings.tab == key))) and true or false
 end
@@ -5869,17 +4356,9 @@ local function Show(key)
         ShowTab(key, true)
         key = "settings"
     end
-    local p = PAGE_BY[key]
-    -- Next route and All routes without a routes addon: This run in their place
-    if p.installed and #(YR.shipped or {}) == 0 then key, p = "run", PAGE_BY.run end
-    local navKey = p.under or key       -- lit in the menu: the page, or the one it is under
-    if p.tab == "levelling" and key ~= "routesoff" then lastLevelling = key end
-    -- the routes' own pages, with the routes off: the page that switches them on (Talents is everyone's)
-    if p.routes and not YR.RoutesOn() then key = "routesoff" end
     current = key
     local tab = TabOf(key)
     S.CloseMenu()
-    ui.sideL:SetShown(tab == "levelling")
     ui.sideQ:SetShown(tab == "qol" or tab == "interface")
     ui.sideS:SetShown(tab == "setup")
     for name, b in pairs(ui.topTabs) do b:Select(name == tab) end
@@ -5890,15 +4369,14 @@ local function Show(key)
             q.build(pages[q.key])
         end
         pages[q.key]:SetShown(q.key == key)
-        if q.button then q.button:Select(q.key == navKey) end
     end
     YR:RefreshWindow()
 end
 
--- Open QoL on one of its pages ("camps", "bags", ..., "character", "trainer"), or Route settings ("route").
+-- Open QoL on one of its pages ("camps", "reminders", ...), or Character setup ("setup", "character").
 function YR:ShowSettingsTab(key)
     settings.viewClass = nil          -- this character's class
-    if key == "route" or key == "setup" or key == "character" then YR:ToggleWindow(key) return end
+    if key == "setup" or key == "character" then YR:ToggleWindow(key) return end
     YR:ToggleWindow(CATEGORY_ALIAS[key] or key or "settings")
 end
 
@@ -5937,10 +4415,10 @@ local function Segment(parent, label, icon)
     return b
 end
 
--- All four in their track, centred in the title bar (head). Returns { qol = , interface = , levelling = , setup = }.
-local function TopTabs(head, onLevelling, onQoL, onSetup, onInterface)
+-- All three in their track, centred in the title bar (head). Returns { qol = , interface = , setup = }.
+local function TopTabs(head, onQoL, onSetup, onInterface)
     local track = CreateFrame("Frame", nil, head)
-    track:SetSize(SEG_W * 4 + 6, SEG_H + 6)
+    track:SetSize(SEG_W * 3 + 6, SEG_H + 6)
     track:SetPoint("CENTER", head, "CENTER", 0, 0)
     track:SetFrameLevel(head:GetFrameLevel() + 2)      -- over the bar you drag the window by
     local qol = Segment(track, "QoL", "Interface\\Icons\\Trade_Engineering")
@@ -5949,78 +4427,10 @@ local function TopTabs(head, onLevelling, onQoL, onSetup, onInterface)
     local interface = Segment(track, "Interface", 134063)
     interface:SetPoint("LEFT", qol, "RIGHT", 0, 0)
     interface:SetScript("OnClick", onInterface)
-    -- (called Levelling until 2026-10-21: with Talents on QoL it is the routes alone, and QoL has a Levelling group -
-    -- "yes, call it Routes", the owner. Its key is still "levelling".)
-    local levelling = Segment(track, "Routes", "Interface\\Icons\\INV_Misc_Map_01")
-    levelling:SetPoint("LEFT", interface, "RIGHT", 0, 0)
-    levelling:SetScript("OnClick", onLevelling)
     local setupSeg = Segment(track, "Character setup", 134166)
     setupSeg:SetPoint("RIGHT", -3, 0)
     setupSeg:SetScript("OnClick", onSetup)
-    return { levelling = levelling, qol = qol, interface = interface, setup = setupSeg }, track
-end
-
-local function NavButton(parent, label, icon)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(SIDE - 16, 32)
-    b.bg = S.Fill(b, { 0, 0, 0, 0 })
-    b.icon = S.Icon(b, icon, 18)
-    b.icon:SetPoint("LEFT", 10, 0)
-    b.text = S.Text(b, 14, S.C.sub)
-    b.text:SetPoint("LEFT", 38, 0)
-    b.text:SetPoint("RIGHT", -22, 0)
-    b.text:SetText(label)
-    -- (This run's: green while the run is recorded)
-    b.dot = b:CreateTexture(nil, "OVERLAY")
-    b.dot:SetSize(7, 7)
-    b.dot:SetPoint("RIGHT", -10, 0)
-    S.ArtTexture(b.dot, "dot")
-    b.dot:SetVertexColor(unpack(S.C.green))
-    b.dot:Hide()
-    function b:Select(on)
-        self.selected = on
-        self.bg:SetColorTexture(unpack(on and S.C.raised or { 0, 0, 0, 0 }))
-        self.text:SetTextColor(unpack(on and S.C.text or S.C.sub))
-        self.icon:SetDesaturated(not on)
-        self.icon:SetAlpha(on and 1 or 0.8)
-    end
-    b:SetScript("OnEnter", function(self) if not self.selected then self.bg:SetColorTexture(unpack(S.C.hover)) end end)
-    b:SetScript("OnLeave", function(self) if not self.selected then self.bg:SetColorTexture(0, 0, 0, 0) end end)
-    b:Select(false)
-    return b
-end
-
--- The routes this character follows: reachable from its race's start (Guides.lua) and not for
--- another class ("<< Alliance Hunter" in the header; "!Hunter" excludes).
-local CLASS_WORDS = { WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true, SHAMAN = true,
-    MAGE = true, WARLOCK = true, DRUID = true }
-local function ForClass(key, class)
-    local head = ("\n" .. (YR:GuideText(key) or "")):match("\n<<%s*([^\n]+)")
-    if not head then return true end
-    local wanted = false
-    for word in head:gmatch("[!%a]+") do
-        local neg, name = word:match("^(!?)(%a+)$")
-        name = name and name:upper()
-        if name and CLASS_WORDS[name] then
-            if neg == "!" then
-                if name == class then return false end
-            else
-                wanted = wanted or {}
-                wanted[name] = true
-            end
-        end
-    end
-    return not wanted or wanted[class] == true
-end
-
-function YR.MyRoutes()
-    local _, race = UnitRace("player")
-    local _, class = UnitClass("player")
-    local set = {}
-    for key in pairs(YR:RoutesFor(race)) do
-        if ForClass(key, class) then set[key] = true end
-    end
-    return set
+    return { qol = qol, interface = interface, setup = setupSeg }, track
 end
 
 local function Build()
@@ -6030,15 +4440,14 @@ local function Build()
     local track
     local function Tab(go) return function() if settings.ClearSearch then settings.ClearSearch() end go() end end
     ui.topTabs, track = TopTabs(win.title:GetParent(),
-        Tab(function() Show(lastLevelling or (#(YR.shipped or {}) > 0 and "where" or "run")) end),
         Tab(function() Show(settings.lastOn and settings.lastOn.qol or "home") end), Tab(function() Show("setup") end),
         Tab(function() Show(settings.lastOn and settings.lastOn.interface or "xpbar") end))
     win.subtitle:SetPoint("RIGHT", track, "LEFT", -16, 0)
-    tourAt.setup, tourAt.levelling, tourAt.interface = ui.topTabs.setup, ui.topTabs.levelling, ui.topTabs.interface
+    tourAt.setup, tourAt.interface = ui.topTabs.setup, ui.topTabs.interface
     win.subtitle:SetJustifyH("LEFT")
     win.subtitle:SetWordWrap(false)
-    -- One menu down the left per tab: Levelling's (SIDE wide), QoL's and Interface's (one, NAV_W wide: BuildSettings
-    -- fills it with the tab's pages), Character setup's.
+    -- One menu down the left per tab: QoL's and Interface's (one: BuildSettings fills it with the tab's pages),
+    -- Character setup's.
     local function Side(width, color)
         local f = CreateFrame("Frame", nil, win)
         f:SetPoint("TOPLEFT", 1, -HEAD)
@@ -6051,9 +4460,7 @@ local function Build()
         f:Hide()
         return f
     end
-    local side = Side(SIDE, S.C.side)
-    ui.sideL, ui.sideQ, ui.sideS = side, Side(NAV_W, S.C.side), Side(NAV_W, S.C.side)
-    routesWere = YR.RoutesOn()
+    ui.sideQ, ui.sideS = Side(NAV_W, S.C.side), Side(NAV_W, S.C.side)
     -- Character setup's side: its switch, and what the tab is
     local setupRow = MasterRow(ui.sideS, NAV_W, "Character setup", function() return YR.SetupOn() end, YR.SetSetupOn,
         "On: the bar planner, and a main's bars, macros and interface on a new character. Off: none of it is"
@@ -6063,34 +4470,12 @@ local function Build()
     -- with icons, which read as more settings (the owner, 2026-10-20: "a bit confusing that all of these are settings").
     -- It is said in the page's own corner now, where every page says whose its settings are: SETUP_PAGE's scope.)
     pages = {}
-    -- Levelling's menu: Next route and All routes (with a routes addon installed), This run, and Settings at its foot
-    -- (the routes' switch is that page's first row).
-    local y = -12
-    for _, p in ipairs(PAGES) do
-        if p.nav and not (p.installed and #(YR.shipped or {}) == 0) then
-            p.button = NavButton(side, p.label, p.icon)
-            p.button:SetScript("OnClick", function() Show(p.key) end)
-            if p.nav == "foot" then
-                p.button:SetPoint("BOTTOMLEFT", 8, 12)
-                local rule = side:CreateTexture(nil, "BORDER")
-                rule:SetPoint("BOTTOMLEFT", 12, 52)
-                rule:SetPoint("BOTTOMRIGHT", -12, 52)
-                S.Hair(rule, "h")
-                S.Set(rule, S.C.line)
-            else
-                p.button:SetPoint("TOPLEFT", 8, y)
-                y = y - 34
-            end
-            tourAt["levelling:" .. p.key] = p.button
-        end
-    end
-    ui.runDot = PAGE_BY.run.button.dot
     for _, p in ipairs(PAGES) do
         local page = CreateFrame("Frame", nil, win)
-        page:SetPoint("TOPLEFT", p.tab == "levelling" and SIDE or NAV_W, -HEAD)
+        page:SetPoint("TOPLEFT", NAV_W, -HEAD)
         page:SetPoint("BOTTOMRIGHT")
         pages[p.key] = page
-        -- QoL (its menu) with the window; This run and Route settings the first time each is shown
+        -- QoL (its menu) with the window; Character setup the first time it is shown
         if p.key == "settings" then
             p.built = true
             p.build(page)
@@ -6105,7 +4490,6 @@ end
 function YR:RefreshWindow()
     if not (win and win:IsShown()) then return end
     for _, sw in ipairs(ui.masters or {}) do sw:Refresh() end
-    if ui.runDot then ui.runDot:SetShown(YR.Option("logging") and not (YR.RunStopped and YR:RunStopped())) end
     for _, p in ipairs(PAGES) do
         if p.key == current then p.refresh() end
     end
@@ -6121,7 +4505,7 @@ function YR:ToggleWindow(page)
     if not win then Build() end
     if win:IsShown() and not page then win:Hide() return end
     win:Show()
-    -- first open: QoL (Headstart is the QoL addon first; the routes are a tab away)
+    -- first open: QoL
     Show(page or current or "settings")
 end
 

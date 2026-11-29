@@ -74,6 +74,20 @@ local function Sum(t, keys)
     for _, k in ipairs(keys) do n = n + (t[k] or 0) end
     return n
 end
+-- Gold earned and spent, the road's or a chapter's (gold and spent, as Journey.lua counts them). The mail, trades and
+-- the auction house (mail and other) move gold back and forth: what they took is set against what they brought, and
+-- only what is left counts - earned where they brought more, spent where they took more. Summed as it came, a
+-- character that traded at the auction house had "earned" 3,826 gold by level 50 and never carried more than 102
+-- (the owner, 2026-11-14). So earned less spent is what the purse grew by.
+local function Traded(g, s) return (g.mail or 0) + (g.other or 0) - (s.other or 0) end
+local function Earned(g, s)
+    g, s = g or {}, s or {}
+    return (g.loot or 0) + (g.quest or 0) + (g.vendor or 0) + math.max(0, Traded(g, s))
+end
+local function Spent(g, s)
+    g, s = g or {}, s or {}
+    return (s.vendor or 0) + (s.repair or 0) + (s.train or 0) + (s.flight or 0) + math.max(0, -Traded(g, s))
+end
 -- The largest few of a table of counts: { { name, amount }, ... }
 local function Top(t, most)
     local out = {}
@@ -130,7 +144,7 @@ local STORY = {
                     level, 60 - level, Plural(60 - level, "level", "levels"), began, played, days, Plural(days, "day", "days")),
             rows = { { "Played", Dur(j.t.all), nil, I("INV_Misc_PocketWatch_01") },
                 { "Travelled", Num(Sum(j.d, WAYS)) .. " yards", nil, I("INV_Boots_05") },
-                { "Earned", Gold(Sum(j.gold, { "loot", "quest", "vendor", "mail", "other" })), nil, I("INV_Misc_Coin_01") },
+                { "Earned", Gold(Earned(j.gold, j.spent)), nil, I("INV_Misc_Coin_01") },
                 { "Enemies defeated", Num(j.kills), nil, I("Ability_DualWield") } } }
     end,
     function(j, prev)
@@ -140,9 +154,8 @@ local STORY = {
         local from, to = prev.level or (Level() - 10), Level()
         local hours, before = ((j.t.all or 0) - (prev.t.all or 0)) / 3600, (prev.t.all or 0) / 3600
         if hours <= 0 or before <= 0 then return nil end
-        local EARNED = { "loot", "quest", "vendor", "mail", "other" }
         local function Pair(now, was) return (now or 0) - (was or 0), was or 0 end
-        local gold, goldB = Pair(Sum(j.gold, EARNED), Sum(prev.gold, EARNED))
+        local gold, goldB = Pair(Earned(j.gold, j.spent), Earned(prev.gold, prev.spent))
         local kills, killsB = Pair(j.kills, prev.kills)
         local yards, yardsB = Pair(Sum(j.d, WAYS), Sum(prev.d, WAYS))
         local quests, questsB = Pair(j.quests, prev.quests)
@@ -280,8 +293,7 @@ local STORY = {
     end,
     function(j)
         local g, s = j.gold, j.spent
-        local earned = Sum(g, { "loot", "quest", "vendor", "mail", "other" })
-        local spent = Sum(s, { "vendor", "repair", "train", "flight", "other" })
+        local earned, spent, traded = Earned(g, s), Spent(g, s), Traded(g, s)
         -- (a first mount with its riding is 100 gold on Forever)
         local mounts = earned / 1000000
         local fact = mounts >= 1 and ("Enough to buy a first mount and its riding %.1f times over."):format(mounts)
@@ -299,7 +311,11 @@ local STORY = {
         return { from = 10, icon = I("INV_Misc_Coin_01"), accent = { 0.72, 0.54, 0.08 },
             kicker = "GOLD EARNED", big = earned, words = Gold, unit = "came your way", quip = fact,
             rows = Rows({ { "Sold to vendors", g.vendor or 0, I("INV_Misc_Coin_02") }, { "Quest rewards", g.quest or 0, I("INV_Scroll_03") },
-                { "Looted", g.loot or 0, I("INV_Misc_Bag_08") }, { "Spent on training", s.train or 0, I("INV_Misc_Book_09") },
+                { "Looted", g.loot or 0, I("INV_Misc_Bag_08") },
+                -- (the trading left over, one way or the other: one of these two shows at most)
+                { "Auction house, mail and trades", math.max(0, traded), I("INV_Letter_15") },
+                { "Lost on auctions, mail and trades", math.max(0, -traded), I("INV_Letter_15") },
+                { "Spent on training", s.train or 0, I("INV_Misc_Book_09") },
                 { "Spent on repairs", s.repair or 0, I("Trade_BlackSmithing") }, { "Spent on flights", s.flight or 0, I("Ability_Mount_Gryphon_01") } },
                 Gold) }
     end,
@@ -408,7 +424,7 @@ local STORY = {
             { "Marathons on foot", I("INV_Boots_05"), (j.d.foot or 0) / 1760 / 26.2, { 1, 2, 5, 10, 20, 40 }, "%.1f" },
             { "Enemies defeated", I("Ability_DualWield"), j.kills or 0, { 100, 500, 1000, 2500, 5000, 10000 } },
             { "Quests handed in", I("INV_Scroll_03"), j.quests or 0, { 25, 100, 250, 500, 1000 } },
-            { "Gold earned", I("INV_Misc_Coin_01"), Sum(j.gold, { "loot", "quest", "vendor", "mail", "other" }) / 10000, { 1, 10, 50, 100, 500, 1000 } },
+            { "Gold earned", I("INV_Misc_Coin_01"), Earned(j.gold, j.spent) / 10000, { 1, 10, 50, 100, 500, 1000 } },
             { "Zones visited", I("INV_Misc_Spyglass_03"), Count(j.zone), { 5, 10, 20, 30, 40 } },
             { "Flights taken", I("Ability_Mount_Gryphon_01"), j.flights or 0, { 10, 50, 100, 250, 500 } },
         }
@@ -442,7 +458,7 @@ local STORY = {
         return { icon = I("INV_Misc_Map_01"), accent = { 0.45, 0.30, 0.12 },
             kicker = Level() >= 60 and "THE WHOLE JOURNEY" or "THE JOURNEY SO FAR", big = name, unit = what,
             grid = { { "Played", Dur(j.t.all) }, { "Travelled", Num(Sum(j.d, WAYS)) .. " yd" },
-                { "Gold earned", Gold(Sum(j.gold, { "loot", "quest", "vendor", "mail", "other" })) }, { "Enemies", Num(j.kills) },
+                { "Gold earned", Gold(Earned(j.gold, j.spent)) }, { "Enemies", Num(j.kills) },
                 { "Quests", Num(j.quests) }, { "Deaths", Num(j.deaths) }, { "Zones", Num(Count(j.zone)) }, { "Flights", Num(j.flights) } } }
     end,
 }

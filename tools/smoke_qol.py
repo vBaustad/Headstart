@@ -1,5 +1,6 @@
-"""Smoke test of the QoL modules Restock, Reminders, Upgrades and PartyQuests against a fake WoW API,
-in Lua 5.1 (lupa).
+"""Smoke test of the reminders (Reminders.lua) and Quick group (QuickGroup.lua) against a fake WoW API, in Lua 5.1
+(lupa). (Restock, Upgrades, Make it yourself, the gear sim and party quests had their tests here too, until they were
+taken out of Headstart on 2026-11-18.)
 
     python tools/smoke_qol.py      (exit code 1 on any failure; tools/smoke.py runs it too)
 """
@@ -191,8 +192,7 @@ def run():
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
     lua.execute(FAKE)
     YR = lua.table()
-    for f in ("Core.lua", "Style.lua", "Data/Restock.lua", "Restock.lua", "Data/TrainerSpells.lua", "Reminders.lua",
-              "Sim.lua", "Upgrades.lua", "PartyQuests.lua", "Data/Consumables.lua", "CraftRemind.lua", "QuickGroup.lua"):
+    for f in ("Core.lua", "Style.lua", "Data/TrainerSpells.lua", "Reminders.lua", "QuickGroup.lua"):
         chunk = lua.eval("function(c, n) return assert(loadstring(c, n)) end")(
             open(os.path.join(ROOT, f), encoding="utf-8").read(), f)
         chunk("Headstart", YR)
@@ -213,110 +213,8 @@ def run():
     def prints():
         return [g.PRINTS[i] for i in range(1, len(g.PRINTS) + 1)]
 
-    def bought():
-        total = {}
-        for i in range(1, len(g.BOUGHT) + 1):
-            total[g.BOUGHT[i][1]] = total.get(g.BOUGHT[i][1], 0) + g.BOUGHT[i][2]
-        return sorted(total.items())
-
-    # ---- Restock -------------------------------------------------------------------------------
-    YR.StartRestock()
-    YR.partsReady = True             # the login: what is wanted comes on
-    YR.ApplyParts()
-    mage = YR.RestockData.MAGE
-    rune = next(mage[i] for i in range(1, len(mage) + 1) if mage[i][1] == 17031)
-    teleport = rune[3][1][1]
-    druid = YR.RestockData.DRUID
-    seeds = {druid[i][1]: druid[i][3][1][1] for i in range(1, len(druid) + 1) if druid[i][3][1][3] == "Rebirth"}
-    check(len(seeds) == 5, f"Rebirth takes five seeds, one per rank: {seeds}")
-
-    lua.execute("VENDOR = { { 17031, 1000, 1 }, { 17056, 30, 1 }, { 4540, 25, 1 } }")
-    g.KNOWN[teleport] = True
-    g.COUNT[17031] = 2
-    # nothing set: nothing bought (the data's number was bought until 2026-10-21: "default should be 0 on everything")
-    g.Fire("MERCHANT_SHOW")
-    lua.execute("RunAfter()")
-    check(bought() == [] and YR.RestockCount(17031, 5) == 0, f"a mage with a teleport, no number set: no runes bought ({bought()})")
-    YR.SetRestockCount(17031, 5)
-    lua.execute("BOUGHT = {}")
-    g.Fire("MERCHANT_SHOW")
-    lua.execute("RunAfter()")
-    check(bought() == [(17031, 3)], f"5 set: the runes topped up to 5 (2 held, 3 bought), no feathers without Slow Fall: {bought()}")
-    check(any("restocked 3 Item17031" in p for p in prints()), f"chat says what was bought: {prints()}")
-
-    lua.execute("BOUGHT = {} COUNT = {} SHIFT = true")
-    g.Fire("MERCHANT_SHOW")
-    lua.execute("RunAfter() SHIFT = false")
-    check(bought() == [], "Shift as the vendor opens: nothing bought")
-
-    lua.execute("BOUGHT = {} COUNT = {} MONEY = 3500 PRINTS = {}")
-    g.YippRouteDB.restockReserve = 0
-    YR.Restock(False)
-    check(bought() == [(17031, 3)], f"only what the money pays for: {bought()}")
-    check(any("not enough gold" in p for p in prints()), "and chat says what was left")
-    lua.execute("BOUGHT = {} COUNT = {} MONEY = 100000")
-    g.YippRouteDB.restockReserve = 9          # 90000 copper kept: 10000 to spend = 10 runes, wants 5
-    YR.Restock(False)
-    check(bought() == [(17031, 5)], f"the reserve is kept: {bought()}")
-    g.YippRouteDB.restockReserve = 10
-    lua.execute("BOUGHT = {} COUNT = {}")
-    YR.Restock(False)
-    check(bought() == [], "nothing that would go under the reserve")
-    g.YippRouteDB.restockReserve = None
-
-    YR.SetRestockCount(17031, 0)
-    YR.SetRestockCustom(4540, 20)
-    lua.execute("BOUGHT = {} COUNT = {}")
-    YR.Restock(False)
-    check(bought() == [(4540, 20)], f"a count of 0 buys none; your own list is bought: {bought()}")
-    YR.SetRestockCustom(4540, 0)
-    check(g.YippRouteDB.restockCustom[4540] is None, "0 takes it off your list")
-    check(YR.ItemFromText("|cffffffff|Hitem:4540::::|h[Tough Hunk of Bread]|h|r 20") == 4540, "an item link reads as its ID")
-
-    # druid: only the top Rebirth rank's seed
-    lua.execute("CLASS = 'DRUID' KNOWN = {} BOUGHT = {} COUNT = {} VENDOR = { { 17034, 200, 1 }, { 17035, 400, 1 }, { 17036, 800, 1 } }")
-    g.KNOWN[seeds[17034]] = True
-    g.KNOWN[seeds[17035]] = True
-    for _seed in seeds:
-        YR.SetRestockCount(_seed, 3)
-    YR.Restock(False)
-    check(bought() == [(17035, 3)], f"a druid with Rebirth 2 buys Stranglethorn Seeds, not Maple: {bought()}")
-
-    # hunter ammo: the best usable arrows for a bow
-    lua.execute('''CLASS = 'HUNTER' BOUGHT = {} COUNT = {}
-        ITEMS[2504] = { 2, 2, "INVTYPE_RANGED", 1, {} }                 -- a bow
-        ITEMS[2512] = { 6, 2, "INVTYPE_AMMO", 1, {} } ITEMS[2515] = { 6, 2, "INVTYPE_AMMO", 1, {} }
-        ITEMS[3030] = { 6, 2, "INVTYPE_AMMO", 1, {} } ITEMS[2516] = { 6, 3, "INVTYPE_AMMO", 1, {} }
-        WORN = { [18] = "|Hitem:2504|h" }
-        VENDOR = { { 2512, 10, 200 }, { 2515, 50, 200 }, { 3030, 100, 200, false }, { 2516, 10, 200 } }
-        COUNT[2512] = 300''')
-    YR.Restock(False)
-    check(bought() == [] and YR.RestockAmmo("HUNTER") == 0, f"a hunter, no number set: no ammo (it was 1000 until 2026-10-21) ({bought()})")
-    YR.SetRestockAmmo(1000)
-    YR.Restock(False)
-    check(bought() == [(2515, 700)], f"bow: Sharp Arrows (usable, best) up to 1000 counting the rough ones: {bought()}")
-    # a warrior shoots too, but buys no ammo until a number is set for it: its own number
-    lua.execute("CLASS = 'WARRIOR' BOUGHT = {} COUNT = { [2512] = 50 }")
-    YR.Restock(False)
-    check(bought() == [], f"a warrior with a bow, no number set: no ammo is bought ({bought()})")
-    YR.SetRestockAmmo(200)
-    YR.Restock(False)
-    check(bought() == [(2515, 150)], f"a warrior with a bow: up to 200, not a hunter's 1000: {bought()}")
-    YR.SetRestockAmmo(100)
-    check(YR.RestockAmmo("WARRIOR") == 100 and YR.RestockAmmo("HUNTER") == 1000, "each class keeps its own ammo number")
-    check(not YR.RestockShoots("MAGE") and YR.RestockShoots("ROGUE"), "the ammo row: classes that shoot only")
-    # a throwing weapon: more of the same one, counting the stack in your hand
-    lua.execute('''CLASS = 'ROGUE' BOUGHT = {} COUNT = { [2947] = 20 }
-        ITEMS[2947] = { 2, 16, "INVTYPE_THROWN", 1, {} }
-        WORN = { [18] = "|Hitem:2947|h" }
-        function GetInventoryItemCount(_, s) return s == 18 and 30 or 0 end
-        VENDOR = { { 2947, 5, 1 }, { 2512, 10, 200 } }''')
-    YR.SetRestockAmmo(200)
-    YR.Restock(False)
-    check(bought() == [(2947, 150)], f"a rogue with throwing knives: the same knives up to 200, counting the 30 held: {bought()}")
-    lua.execute("GetInventoryItemCount = nil WORN = {}")
-
     # ---- Reminders ---------------------------------------------------------------------------
+    lua.execute("GetInventoryItemCount = nil WORN = {}")
     lua.execute("CLASS = 'PALADIN' KNOWN = {} PRINTS = {}")
     pal = YR.TrainerSpells.PALADIN
     by = {}
@@ -367,7 +265,6 @@ def run():
     lua.execute("PRINTS = {} UNSPENT = 2")
     g.Fire("PLAYER_LEVEL_UP", 12)
     lua.execute("RunAfter()")
-    check(g.SHOTS == 1, "a screenshot at the ding")
     said = lambda: lua.eval("rawget(HeadstartTalentNotice.text, '_text')")
     up = lambda: lua.eval("rawget(HeadstartTalentNotice, '_shown') == true")
     hears = lambda: lua.eval("rawget(HeadstartTalentNotice, '_ev') ~= nil and next(rawget(HeadstartTalentNotice, '_ev')) ~= nil")
@@ -403,19 +300,18 @@ def run():
     YR.TalentNotice()
     check(not up(), "and the sample goes with the grid")
     # the line in chat it used to be, for those who want that
-    lua.execute("PRINTS = {} UNSPENT = 2 YippRouteDB.talentNotice = 'chat' YippRouteDB.levelShot = false")      # (no second screenshot)
+    lua.execute("PRINTS = {} UNSPENT = 2 YippRouteDB.talentNotice = 'chat'")
     g.Fire("PLAYER_LEVEL_UP", 12)
     lua.execute("RunAfter()")
     check(any("2 talent points to spend" in p for p in prints()) and not up() and YR.TalentNoticeFrame(True) is None,
           f"set to a line in chat: said there, nothing on the screen: {prints()}")
-    lua.execute("YippRouteDB.talentNotice = nil YippRouteDB.levelShot = nil UNSPENT = 2")
+    lua.execute("YippRouteDB.talentNotice = nil UNSPENT = 2")
     check(not any("new at your class trainer" in p for p in prints()), "and no trainer line in chat (a window now: below)")
-    g.YippRouteDB.levelShot = False
     g.YippRouteDB.remindTalents = False
     lua.execute("PRINTS = {}")
     g.Fire("PLAYER_LEVEL_UP", 13)
     lua.execute("RunAfter()")
-    check(g.SHOTS == 1 and not any("talent" in p for p in prints()), "settings off: no screenshot, no talent line")
+    check(not any("talent" in p for p in prints()), "settings off: no talent line")
 
     # New at your trainer: a window at the ding with what came at that level and isn't trained - not a line in chat
     # (the owner, 2026-10-21: "a popup that comes every second level and says what is available this level")
@@ -484,228 +380,12 @@ def run():
     lua.execute("RunAfter()")
     check(sum("down to 10%" in p for p in prints()) == 1, "after a repair it warns again")
 
-    # ---- Upgrades ----------------------------------------------------------------------------
-    lua.execute('''CLASS = 'WARRIOR' LEVEL = 10 PRINTS = {}
-        ITEMS[100] = { 4, 3, "INVTYPE_CHEST", 1, { RESISTANCE0_NAME = 50 } }                    -- worn: white mail
-        ITEMS[101] = { 4, 3, "INVTYPE_CHEST", 2, { RESISTANCE0_NAME = 60, ITEM_MOD_STRENGTH_SHORT = 3 } }   -- green: better
-        ITEMS[102] = { 4, 1, "INVTYPE_CHEST", 2, { RESISTANCE0_NAME = 20, ITEM_MOD_INTELLECT_SHORT = 6 } }  -- cloth int: worse
-        ITEMS[103] = { 4, 4, "INVTYPE_CHEST", 1, { RESISTANCE0_NAME = 200 } }                  -- plate: red text
-        ITEMS[104] = { 4, 3, "INVTYPE_HEAD", 3, { RESISTANCE0_NAME = 40 } }                    -- blue helm: over the limit
-        ITEMS[105] = { 2, 1, "INVTYPE_2HWEAPON", 1, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9 } } -- 2H
-        ITEMS[106] = { 2, 0, "INVTYPE_WEAPON", 1, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 5 } }   -- worn MH
-        ITEMS[107] = { 4, 6, "INVTYPE_SHIELD", 1, { RESISTANCE0_NAME = 300 } }                 -- worn shield
-        WORN = { [5] = "|Hitem:100|h", [16] = "|Hitem:106|h", [17] = "|Hitem:107|h" }
-        BAGS = { [1] = { "|Hitem:101|h[Green Vest]|h" }, [2] = { "|Hitem:102|h" }, [3] = { "|Hitem:103|h", true },
-                 [4] = { "|Hitem:104|h" } }''')
-    YR.StartUpgrades()
-    YR.partsReady = True             # the login: what is wanted comes on
-    YR.ApplyParts()
-    YR.ScanUpgrades()
-    # (told in its window, not in chat as well: the chat line is only where the window is off - 2026-10-21)
-    told_set = lambda: {str(k) for k in YR.UpgradesTold().keys()}
-    told = sorted(told_set())
-    check(any("Green Vest" in p for p in told) and not any("Green Vest" in p for p in prints()),
-          f"the better green vest is told, in its window and not in chat: {told}")
-    check(len(told) == 1, f"only it: cloth scores lower, plate is red, the blue is over the limit: {told}")
-    check(g.HeadstartUpgradeFrame is not None and g.HeadstartUpgradeFrame.IsShown(g.HeadstartUpgradeFrame),
-          "the Equip window shows")
-    YR.ScanUpgrades()
-    check(len(told_set()) == 1, "once per item")
-    # an item found no upgrade isn't looked at again on the next loot
-    lua.eval("function(YR) CHECKS = 0 local real = YR.CheckUpgrade YR.CheckUpgrade = function(...) CHECKS = CHECKS + 1 return real(...) end end")(YR)
-    YR.ScanUpgrades()
-    check(lua.eval("CHECKS") == 0, f"the next loot: items already looked at are skipped ({lua.eval('CHECKS')} looked at again)")
-    g.YippRouteDB.upgradeQuality = 3
-    YR.ScanUpgrades()
-    check(not any("Hitem:104" in p for p in told_set()), "a setting changed behind the window's back: still the kept answer")
-    YR.UpgradesForget()          # what the Settings dropdown does
-    YR.ScanUpgrades()
-    check(any("Hitem:104" in p for p in told_set()), "Up to blue: the blue helm (empty head slot) is mentioned")
-    # a belt with 6 more armor and nothing less: a tiny gain, but free, so it's offered (not held to the 2%)
-    sim = lua.eval("""function(YR, pct, tough)
-        local real = YR.SimCompare
-        YR.SimCompare = function() return { pct = pct, tough = tough, slot = 5, old = "|Hitem:9|h", role = "melee", word = "DPS" } end
-        YR.SimForget()          -- another sim: the kept answers are the old one's
-        local old = YR.CheckUpgrade(0, 1)
-        YR.SimCompare = real
-        YR.SimForget()
-        return old
-    end""")
-    check(sim(YR, 0, 0.7) is not None, "+0.0% DPS, +0.7% toughness: offered, nothing gets worse")
-    check(sim(YR, -1, 3) is None, "-1% DPS for +3% toughness: under the 2%, not offered")
-    check(sim(YR, -8, 40) is None, "a one-hander and shield for your two-hander: -8% DPS, +40% toughness - not offered")
-    check(sim(YR, 0, 0) is None, "no change at all: not offered")
-    # a shield where you wield a two-hander: never offered, however the sim scores it
-    lua.execute('''WORN = { [16] = "|Hitem:105|h" } BAGS = { [1] = { "|Hitem:107|h[Buckler]|h" } }''')
-    check(sim(YR, 5, 10) is None and YR.CheckUpgrade(0, 1) is None, "a shield over the two-hander: not offered")
-    lua.execute('''WORN = { [16] = "|Hitem:106|h" }''')
-    check(sim(YR, 0, 3) is not None, "a shield beside a one-hander still is")
-    lua.execute('''WORN = { [16] = "|Hitem:105|h" } BAGS = { [1] = { "|Hitem:106|h[Sword]|h" } }''')
-    check(sim(YR, 5, 10) is None, "a one-hander over the two-hander you wield: not offered, however the sim scores it")
-    # a profession's tool and a fishing pole: never offered, however they score; one you wear is measured like any
-    # weapon, so a weaker one isn't offered over it
-    lua.execute('''ITEMS[2901] = { 2, 0, "INVTYPE_WEAPON", 1, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9 } }
-        ITEMS[6256] = { 2, 20, "INVTYPE_2HWEAPON", 1, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9 } }
-        ITEMS[130] = { 2, 7, "INVTYPE_WEAPON", 1, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 12 } }
-        WORN = { [16] = "|Hitem:106|h" } BAGS = { [1] = { "|Hitem:2901|h[Mining Pick]|h" } }''')
-    check(sim(YR, 20, 0) is None and YR.CheckUpgrade(0, 1) is None, "a Mining Pick, 20% more DPS: not offered (a profession's tool)")
-    lua.execute('''BAGS = { [1] = { "|Hitem:6256|h[Fishing Pole]|h" } }''')
-    check(sim(YR, 20, 0) is None and YR.CheckUpgrade(0, 1) is None, "nor a fishing pole")
-    lua.execute('''WORN = { [16] = "|Hitem:2901|h" } BAGS = { [1] = { "|Hitem:106|h[Sword]|h" } }''')
-    check(YR.CheckUpgrade(0, 1) is None, "wearing the Mining Pick: a weaker sword is not offered over it")
-    lua.execute('''BAGS = { [1] = { "|Hitem:130|h[Better Sword]|h" } }''')
-    check(YR.CheckUpgrade(0, 1) is not None, "a better one is")
-    lua.execute('''WORN = { [16] = "|Hitem:106|h" } BAGS = { [1] = { "|Hitem:107|h[Buckler]|h" } }''')
-    lua.execute('''WORN = { [5] = "|Hitem:100|h", [16] = "|Hitem:106|h", [17] = "|Hitem:107|h" }
-        BAGS = { [1] = { "|Hitem:101|h[Green Vest]|h" } }''')
-    # two pairs of boots from one quest: one window, for the better pair
-    win = g.HeadstartUpgradeFrame
-    lua.execute('''ITEMS[120] = { 4, 1, "INVTYPE_FEET", 1, { RESISTANCE0_NAME = 10 } }
-        ITEMS[121] = { 4, 3, "INVTYPE_FEET", 1, { RESISTANCE0_NAME = 34 } }
-        ITEMS[122] = { 4, 1, "INVTYPE_FEET", 1, { RESISTANCE0_NAME = 20 } }
-        ITEMS[123] = { 4, 1, "INVTYPE_FEET", 1, { RESISTANCE0_NAME = 30 } }
-        WORN[8] = "|Hitem:120|h"
-        BAGS = { [1] = { "|Hitem:122|h[Frayed Shoes]|h" }, [2] = { "|Hitem:121|h[Flimsy Chain Boots]|h" } }''')
-    win.Hide(win)
-    lua.execute("AFTER = {}")
-    n0 = told_set()
-    YR.ScanUpgrades()
-    said = sorted(told_set() - n0)
-    check(len(said) == 1 and "Flimsy Chain Boots" in said[0], f"two boots for one slot: only the better pair is told ({said})")
-    check(win.IsShown(win) and "121" in win.link, "and the window offers it")
-    # a pair waiting behind the window, then better boots go on: the waiting pair is never shown
-    lua.execute('''BAGS = { [1] = { "|Hitem:123|h[Old Boots]|h" } }''')
-    YR.ScanUpgrades()
-    lua.execute('''WORN[8] = "|Hitem:121|h"''')    # you equip the chain boots
-    YR.SimForget()               # what PLAYER_EQUIPMENT_CHANGED does: the kept answers are for the old gear
-    win.Hide(win)
-    lua.execute("RunAfter()")
-    check(not win.IsShown(win), "the boots waiting behind it are worse than what you now wear: not shown")
-    # Equip that doesn't go through (casting, eating, stunned): the offer comes back; in a fight: on after it
-    lua.execute('''EQUIP_OK = false
-        C_Item.EquipItemByName = function(link)
-            if not EQUIP_OK then return end
-            for k, v in pairs(BAGS) do if v[1] == link then BAGS[k] = nil end end
-            WORN[8] = link
-        end
-        WORN[8] = "|Hitem:120|h"
-        BAGS = { [1] = { "|Hitem:121|h[Flimsy Chain Boots]|h" } }''')
-    boots = lua.eval('''{ link = "|Hitem:121|h[Flimsy Chain Boots]|h", slot = 8, better = 1 }''')
-    win.Hide(win)
-    lua.execute("AFTER = {}")
-    YR.UpgradeEquip(boots)
-    lua.execute("RunAfter()")
-    check(win.IsShown(win) and "121" in win.link, "Equip didn't go through: the boots are offered again")
-    win.Hide(win)
-    lua.execute("AFTER = {} EQUIP_OK = true COMBAT = true")
-    YR.UpgradeEquip(boots)
-    check(lua.eval("WORN[8]") == "|Hitem:120|h", "Equip in a fight: nothing happens yet")
-    lua.execute("COMBAT = false")
-    g.Fire("PLAYER_REGEN_ENABLED")
-    lua.execute("RunAfter()")
-    check("121" in lua.eval("WORN[8]") and not win.IsShown(win), "the fight ends: the boots go on, and aren't offered again")
-    lua.execute("WORN[8] = nil BAGS = {} EQUIP_OK = nil")
-    lua.execute("WORN[8] = nil BAGS = {}")
-    # a two-hander against main hand and shield together
-    lua.execute('PRINTS = {} BAGS = { [1] = { "|Hitem:105|h" } }')
-    n0 = told_set()
-    YR.ScanUpgrades()
-    c2 = YR.SimCompare("|Hitem:105|h")
-    check(c2 is not None and c2.slot == 16 and (c2.pct + c2.tough / 4 >= 2) == any("Hitem:105" in p for p in told_set() - n0),
-          f"2H weighed against main hand and shield together: {c2 and c2.pct}% DPS, {c2 and c2.tough}% toughness")
-    g.YippRouteDB.upgrades = False
-    lua.execute('PRINTS = {} BAGS = { [1] = { "|Hitem:101|h" } }')
-    n0 = told_set()
-    g.Fire("PLAYER_LEVEL_UP", 11)
-    lua.execute("RunAfter()")
-    check(not any("Hitem" in p for p in prints()) and not (told_set() - n0), "upgrades off: nothing")
-    g.YippRouteDB.upgrades = None
-
-    # ---- Make it yourself ---------------------------------------------------------------------
-    # a blacksmith with a sword, Rough and Coarse Sharpening Stone known, 3 Coarse Stone and 2 Rough Stone
-    cons = {YR.Consumables[i][4]: YR.Consumables[i] for i in range(1, len(YR.Consumables) + 1)}
-    lua.execute('''CLASS = 'WARRIOR' KNOWN = {} COUNT = {} PRINTS = {}
-        ITEMS[2131] = { 2, 7, "INVTYPE_WEAPON", 1, {} }       -- a sword
-        ITEMS[2132] = { 2, 4, "INVTYPE_WEAPON", 1, {} }       -- a mace
-        WORN = { [16] = "|Hitem:2131|h" }''')
-    g.KNOWN[cons[2862][1]] = True        # Rough Sharpening Stone
-    g.KNOWN[cons[2863][1]] = True        # Coarse Sharpening Stone
-    g.KNOWN[cons[3239][1]] = True        # Rough Weightstone
-    g.COUNT[cons[2863][7][1]] = 3        # Coarse Stone
-    g.COUNT[cons[2862][7][1]] = 2        # Rough Stone
-    YR.StartCraftRemind()
-    YR.partsReady = True             # the login: what is wanted comes on
-    YR.ApplyParts()
-    YR.CheckCrafts()
-    check(prints() == [] and not YR.Option("craftRemind"), "a new install: off until you turn it on - nothing said")
-    g.YippRouteDB.craftRemind = True     # turned on, as a player does
-    YR.ApplyParts()
-    YR.CheckCrafts()
-    said = prints()
-    check(len(said) == 1 and "make 3 Item2863" in said[0] and "no sharpening stones" in said[0],
-          f"a sword and mats: the best stone, how many, and no weightstone line: {said}")
-    YR.CheckCrafts()
-    check(len(prints()) == 1, "once")
-    g.COUNT[2862] = 1                    # made a rough one: has a stone now
-    YR.CheckCrafts()
-    g.COUNT[2862] = 0                    # used it: tell again
-    YR.CheckCrafts()
-    check(len(prints()) == 2, f"after having one and running out, again: {prints()}")
-    lua.execute("PRINTS = {} WORN = { [16] = '|Hitem:2132|h' }")
-    YR.CheckCrafts()
-    check(any("Item3239" in p for p in prints()), f"a mace: weightstones instead: {prints()}")
-    def forget():                        # have a weightstone for a moment, so the next run-out tells again
-        YR.CraftForget()                 # and what you know is read again, as when you learn a recipe
-        g.COUNT[3239] = 1
-        YR.CheckCrafts()
-        g.COUNT[3239] = 0
-        lua.execute("PRINTS = {}")
-    forget()
-    g.COUNT[cons[3239][7][1]] = 0
-    g.COUNT[2836] = 0
-    g.COUNT[2835] = 0
-    YR.CheckCrafts()
-    check(prints() == [], "no mats: nothing")
-    g.COUNT[2835] = 5
-    g.KNOWN[cons[3239][1]] = None
-    forget()
-    YR.CheckCrafts()
-    check(prints() == [], "mats but no recipe: nothing")
-    g.KNOWN[cons[3239][1]] = True
-    g.YippRouteDB.craftStones = False
-    forget()
-    YR.CheckCrafts()
-    check(prints() == [], "stones off: nothing")
-    g.YippRouteDB.craftStones = None
-    forget()
-    YR.CheckCrafts()
-    check(any("Item3239" in p for p in prints()), "and with the recipe, mats and stones on, it does tell")
-    # an item the game hasn't the name of yet: asked for, and said a second on with its name - never "item 3239"
-    forget()
-    lua.execute("""PRINTS = {} AFTER = {} ASKED = {} NAMEOF = C_Item.GetItemNameByID
-        C_Item.GetItemNameByID = function() return nil end
-        C_Item.RequestLoadItemDataByID = function(id) ASKED[#ASKED + 1] = id end""")
-    YR.CheckCrafts()
-    check(prints() == [] and len(g.ASKED) >= 1 and len(g.AFTER) == 1, "the item's name not known yet: nothing said, the name asked for, a look a second on")
-    lua.execute("C_Item.GetItemNameByID = NAMEOF local fn = AFTER[1] AFTER = {} fn()")
-    check(any("Item3239" in p for p in prints()) and not any("item 3239" in p for p in prints()), "the name there: said, with the name")
-    forget()
-    lua.execute("PRINTS = {} AFTER = {} C_Item.GetItemNameByID = function() return nil end")
-    YR.CheckCrafts()
-    for _ in range(6):
-        lua.execute("local fn = AFTER[1] AFTER = {} if fn then fn() end")
-    check(len(prints()) == 1 and "item " not in prints()[0] and "you can make" in prints()[0], f"a name that never comes: said after five looks, by its kind ({prints()})")
-    lua.execute("C_Item.GetItemNameByID = NAMEOF PRINTS = {} AFTER = {}")
-    g.YippRouteDB.craftStones = None
-    lua.execute("WORN = {}")
-
     # ---- Quick group --------------------------------------------------------------------------
     YR.StartQuickGroup()
-    # the bar, the whispered word and the invites come on at the login (YR.Part): nothing listens before
+    # the whispered word and the invites come on at the login (YR.Part): nothing listens before
     YR.partsReady = True
     YR.ApplyParts()
-    gbar = g.HeadstartGroupBar
-    check(gbar is not None and gbar.IsShown(gbar), "the Invite / Leave bar shows")
+    check(g.HeadstartGroupBar is None, "no Invite / Leave bar: it was taken out (the owner, 2026-11-10)")
     def invited():
         return [g.INVITED[i] for i in range(1, len(g.INVITED) + 1)]
     lua.execute("TARGET = { player = true, name = 'Tagger' } INVITED = {} PARTY = {}")
@@ -770,152 +450,8 @@ def run():
     g.Fire("PARTY_INVITE_REQUEST", "Stranger", False, False, True, True, False, "Player-Stranger")
     check(g.ACCEPTED == 1, "anyone: accepted")
     g.YippRouteDB.acceptInvites = None
-    YR.SetGroupBar(False)
-    check(not gbar.IsShown(gbar), "the bar can be turned off")
     lua.execute("TARGET = nil PARTY = {} GUILD = {} FRIENDS = {}")
 
-    # ---- Gear sim --------------------------------------------------------------------------------
-    lua.execute("CLASS = 'PALADIN' LEVEL = 20 TABS = nil YippRouteDB.simRole = nil")
-    r = YR.SimRole()
-    check(r.role == "melee" and r.spec is None, "no talents yet: a paladin levels as melee")
-    lua.execute("TABS = { 11, 0, 2 }")
-    r = YR.SimRole()
-    check(r.role == "healer" and r.spec == "Holy", f"most points in Holy: healing ({r.role}, {r.spec})")
-    lua.execute("TABS = { 0, 1, 14 }")
-    r = YR.SimRole()
-    check(r.role == "melee" and r.spec == "Retribution", "most points in Retribution: melee")
-    lua.execute("YippRouteDB.simRole = 'tank'")
-    check(YR.SimRole().role == "tank" and YR.SimRole().guessed is False, "set by hand: tanking")
-    lua.execute("YippRouteDB.simRole = nil")
-    lua.execute('''ITEMS[200] = { 4, 1, "INVTYPE_HEAD", 2, { RESISTANCE0_NAME = 10 } }
-        TIPS["|Hitem:200|h"] = { "Equip: Increases damage and healing done by magical spells and effects by up to 12.",
-            "Equip: Improves your chance to get a critical strike with spells by 1%." }
-        ITEMS[201] = { 2, 7, "INVTYPE_WEAPONMAINHAND", 2, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 12 } }
-        TIPS["|Hitem:201|h"] = { "Speed 2.60" }
-        ITEMS[202] = { 2, 7, "INVTYPE_WEAPONMAINHAND", 1, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 6 } }
-        ITEMS[203] = { 4, 4, "INVTYPE_CHEST", 2, { RESISTANCE0_NAME = 400, ITEM_MOD_STAMINA_SHORT = 10 } }
-        ITEMS[204] = { 4, 4, "INVTYPE_CHEST", 1, { RESISTANCE0_NAME = 200 } }
-        WORN = { [16] = "|Hitem:202|h", [5] = "|Hitem:204|h" }''')
-    st = YR.SimItemStats("|Hitem:200|h")
-    check(st.sp == 12 and st.scrit == 1 and st.armor == 10, f"Equip: lines read: spell power {st.sp}, spell crit {st.scrit}")
-    check(YR.SimItemStats("|Hitem:201|h").speed == 2.6, "a weapon's speed from its tooltip")
-    c = YR.SimCompare("|Hitem:201|h")
-    check(c.role == "melee" and c.pct > 5 and c.slot == 16, f"Retribution: a 12 DPS sword over a 6 DPS one is a lot more DPS ({c.pct:.1f}%)")
-    line = YR.SimLine(c)
-    check(line.startswith("+") and "DPS" in line and "(Retribution)" in line, f"the tooltip line: {line}")
-    c = YR.SimCompare("|Hitem:200|h")
-    check(c.pct > 0, f"Retribution: spell power adds to a paladin's melee (seals, Judgement) ({c.pct:.1f}%)")
-    lua.execute("CLASS = 'WARRIOR' TABS = nil")
-    c = YR.SimCompare("|Hitem:200|h")
-    check(abs(c.pct) < 0.01, f"a warrior: spell power does nothing for melee DPS ({c.pct})")
-    lua.execute("CLASS = 'PALADIN' TABS = { 0, 1, 14 }")
-    # a two-hander worn: a one-hander comes with the best off hand in your bags, as the game compares it
-    lua.execute('''ITEMS[210] = { 2, 5, "INVTYPE_2HWEAPON", 2, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 18, ITEM_MOD_STAMINA_SHORT = 8 } }
-        ITEMS[211] = { 2, 4, "INVTYPE_WEAPONMAINHAND", 2, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 } }
-        ITEMS[212] = { 4, 6, "INVTYPE_SHIELD", 2, { RESISTANCE0_NAME = 547 } }
-        ITEMS[213] = { 2, 5, "INVTYPE_2HWEAPON", 2, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 16 } }
-        TIPS["|Hitem:213|h"] = { "Chance on hit: Blasts a target for 42 Fire damage." }
-        WORN = { [16] = "|Hitem:210|h" }
-        BAGS = { [1] = { "|Hitem:212|h[Seedcloud Buckler]|h" } }''')
-    c = YR.SimCompare("|Hitem:211|h")
-    check(c["with"] is not None and "212" in c["with"] and c.tough > 0,
-          f"a one-hander over the two-hander: with the shield from your bags, so its armor counts ({c.tough:.1f}% toughness)")
-    check(", with " in YR.SimLine(c), f"and the line says so: {YR.SimLine(c)}")
-    # the shield itself, against the two-hander: the two-hander comes off, so the sword from your bags goes in
-    lua.execute('''BAGS = { [1] = { "|Hitem:211|h[Scepter]|h" } }''')
-    c = YR.SimCompare("|Hitem:212|h")
-    check(c["with"] is not None and "211" in c["with"] and c.pct < 0,
-          f"a shield over the two-hander: with the one-hander from your bags, and the two-hander's DPS gone ({c.pct:.1f}%)")
-    lua.execute("BAGS = {}")
-    c = YR.SimCompare("|Hitem:212|h")
-    check(c["with"] is None and c.bare and c.pct < -50 and "no main hand" in YR.SimLine(c),
-          f"no one-hander in your bags: with no main hand at all ({c.pct:.1f}%)")
-    lua.execute('''BAGS = { [1] = { "|Hitem:212|h[Seedcloud Buckler]|h" } }''')
-    lua.execute("BAGS[1][2] = true")      # the shield is red to you (can't use shields)
-    c = YR.SimCompare("|Hitem:211|h")
-    check(c["with"] is None, "a shield you can't use is left out")
-    lua.execute("BAGS = {}")
-    check(abs(YR.SimItemStats("|Hitem:213|h").procdps - 0.7) < 1e-6, "Chance on hit: 42 damage at about one proc a minute")
-    c1 = YR.SimCompare("|Hitem:213|h")
-    lua.execute("TIPS['|Hitem:213|h'] = nil")
-    YR.SimForget()                           # drops the item stats the sim kept
-    c2 = YR.SimCompare("|Hitem:213|h")
-    check(c1.pct > c2.pct, f"a proc weapon is weighed with its proc ({c1.pct:.1f}% with, {c2.pct:.1f}% without)")
-    lua.execute('''WORN = { [16] = "|Hitem:202|h", [5] = "|Hitem:204|h" }''')
-    lua.execute("CLASS = 'MAGE' TABS = nil")
-    c = YR.SimCompare("|Hitem:200|h")
-    check(c.role == "caster" and c.pct > 0 and c.word == "damage", f"a mage: +12 spell power is more damage ({c.pct:.1f}%)")
-    lua.execute("CLASS = 'WARRIOR' TABS = nil YippRouteDB.simRole = 'tank'")
-    c = YR.SimCompare("|Hitem:203|h")
-    check(c.role == "tank" and c.tough > 0 and "toughness" in YR.SimLine(c), f"a tank: more armor and stamina is toughness ({c.tough:.1f}%)")
-    lua.execute("YippRouteDB.simRole = nil")
-    # the tooltip line, and none on what you already wear
-    tip = lua.eval('''function(link)
-        local t = { lines = {} }
-        function t.GetItem() return "x", link end
-        function t.AddLine(self, text) table.insert(self.lines, text) end
-        function t.Show() end
-        return t
-    end''')
-    g.GameTooltip = tip("|Hitem:201|h")
-    YR.StartSim()
-    YR.partsReady = True             # the login: what is wanted comes on
-    YR.ApplyParts()
-    for i in range(1, len(g.POSTCALLS) + 1):
-        g.POSTCALLS[i](g.GameTooltip)
-    tl = [g.GameTooltip.lines[i] for i in range(1, len(g.GameTooltip.lines) + 1)]
-    check(len(tl) == 1 and tl[0].startswith("Headstart: +") and "DPS" in tl[0], f"item tooltips get the line: {tl}")
-    g.GameTooltip = tip("|Hitem:202|h")
-    for i in range(1, len(g.POSTCALLS) + 1):
-        g.POSTCALLS[i](g.GameTooltip)
-    check(len(g.GameTooltip.lines) == 0, "not on what you wear already")
-    g.YippRouteDB.simTooltip = False
-    YR.ApplyParts()                  # as the settings window does after a change
-    g.GameTooltip = tip("|Hitem:201|h")
-    for i in range(1, len(g.POSTCALLS) + 1):
-        g.POSTCALLS[i](g.GameTooltip)
-    check(len(g.GameTooltip.lines) == 0, "tooltip line off: nothing")
-    g.YippRouteDB.simTooltip = None
-    YR.ApplyParts()
-    line = YR.SimLine(lua.eval('{ pct = 0, tough = 4, role = "melee", word = "DPS" }'))
-    check(line == "+4.0% toughness", f"armor only: no '+0.0% DPS' in front ({line})")
-    line = YR.SimLine(lua.eval('{ pct = 0, tough = 0, role = "melee", word = "DPS" }'))
-    check(line == "+0.0% DPS", f"nothing at all still says so ({line})")
-    # the tooltip's kept answer: the same until something changes, then worked out again
-    same = lua.eval("rawequal")
-    YR.SimForget()
-    k1 = YR.SimCompareKept("|Hitem:201|h")
-    lua.execute("STATS.ap = STATS.ap + 500")
-    check(same(YR.SimCompareKept("|Hitem:201|h"), k1), "a tooltip refresh: the kept answer, nothing worked out again")
-    g.YippRouteDB.simRole = "tank"
-    k3 = YR.SimCompareKept("|Hitem:201|h")
-    check(not same(k3, k1) and k3.role == "tank", "the role set by hand: worked out again for it")
-    g.YippRouteDB.simRole = None
-    YR.SimForget()
-    check(not same(YR.SimCompareKept("|Hitem:201|h"), k1), "gear changed: worked out again")
-    lua.execute("STATS.ap = STATS.ap - 500")
-    # in a fight the numbers are secret: the last ones read stand in
-    lua.execute("YR_SNAP = nil")
-    before = YR.SimSnapshot()
-    lua.execute("COMBAT = true STATS.ap = 99999")
-    check(YR.SimSnapshot().ap == before.ap, "in combat: the last numbers read out of combat")
-    lua.execute("COMBAT = false STATS.ap = 100 WORN = {}")
-
-    # ---- Party quests ------------------------------------------------------------------------
-    lua.execute("PARTY = { Guildie = true, Friend = true, Stranger = true } GUILD = { Guildie = true } FRIENDS = { Friend = true }")
-    def accepts(name):
-        g.NPCNAME = name
-        return bool(YR.AcceptSharedBy("npc"))
-    check(accepts("Guildie") and accepts("Friend") and not accepts("Stranger"), "default: guildies and friends only")
-    check(not accepts("Outsider"), "never someone outside the party")
-    g.YippRouteDB.acceptFrom = "party"
-    check(accepts("Stranger"), "anyone in my party")
-    g.SHIFT = True
-    check(not accepts("Stranger"), "Shift: asked anyway")
-    g.SHIFT = False
-    g.YippRouteDB.acceptFrom = "off"
-    check(not accepts("Guildie"), "nobody")
-    check(not YR.ShareAll(), "sharing every quest is off until turned on")
     return bad
 
 

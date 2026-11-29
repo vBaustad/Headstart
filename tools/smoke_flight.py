@@ -106,6 +106,10 @@ function TaxiGetSrcY(i, h) return HOPS[i][h][2] end
 function TaxiGetDestX(i, h) return HOPS[i][h][3] end
 function TaxiGetDestY(i, h) return HOPS[i][h][4] end
 function GetTaxiMapID() return 1415 end
+-- Blizzard's flight map: a flight point's tooltip (TaxiFrame.lua)
+function TaxiNodeOnButtonEnter(button) GameTooltip._owner = button end
+TIPS = {}
+function GameTooltip_Lines() local t = TIPS TIPS = {} return t end
 YippRouteDB = {}
 SlashCmdList = {}
 strsplit = function() end
@@ -151,6 +155,23 @@ strtrim = function(s) return s end
     check(not g.HeadstartFlightFrame.IsShown(g.HeadstartFlightFrame), "the bar goes on landing")
     learned = g.YippRouteDB.flights["Ironforge, Dun Morogh>Thelsamar, Loch Modan"]
     check(learned == 60, f"60-second flight learned: {learned}")
+
+    # the flight map: a flight point's tooltip says how long (the owner, 2026-11-10)
+    lua.execute("""function GameTooltip:AddLine(t) table.insert(TIPS, t) end
+        function GameTooltip:GetOwner() return self._owner end
+        function Hover(i) local b = { GetID = function() return i end } TaxiNodeOnButtonEnter(b) HOOKS.TaxiNodeOnButtonEnter(b) end""")
+    hooked_map = g.HOOKS.TaxiNodeOnButtonEnter is not None
+    tips = {}
+    for i in (2, 3, 4, 1):
+        g.Hover(i)
+        tips[i] = list(g.GameTooltip_Lines().values())
+    check(hooked_map and tips[2] == ["Flight time: 1:00"], f"a flight timed before: its time on the flight map ({tips[2]})")
+    check(tips[3] == ["Flight time: about 4:00"], f"one not taken yet: about, from its length ({tips[3]})")
+    check(tips[4] == [] and tips[1] == [], f"no route to go by, or where you are: nothing added ({tips[4]}, {tips[1]})")
+    g.YippRouteDB.flightTimer = False
+    g.Hover(2)
+    check(list(g.GameTooltip_Lines().values()) == [], "Flight timer off: the flight map's tooltips as Blizzard's")
+    g.YippRouteDB.flightTimer = None
 
     texts, mid = fly(2, 60)
     check(texts[0] == "1:00" or texts[0] == "0:59", f"second time: counts down from the learned time: {texts[0]}")

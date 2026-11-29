@@ -21,12 +21,9 @@ local STEPS = {
       text = "Nothing that acts for you is on, and nothing on your bars has changed. Here is where everything is,"
           .. " a hint at a time - or skip it, and come back with Tour at the bottom." },
     { page = "home", at = "search", side = "right", title = "Find any setting",
-      text = "Type what you are after - cinematic, repair, trainer - and pick it from the list." },
+      text = "Type what you are after - cinematic, XP bar, swing timer - and pick it from the list." },
     { page = "home", at = "menu:home", side = "right", title = "All features",
       text = "Every feature is a card on this page. Its switch turns it on; a click on the card opens its settings." },
-    { page = "home", at = "automation", side = "below", title = "Automation",
-      text = "What spends gold, moves your items or answers for you: the trainer, restock, the bank and mail."
-          .. " Each is off until you turn it on here." },
     { page = "home", at = "menu:general", side = "right", title = "General",
       text = "The intro cinematic skipped, Headstart's minimap button, the colour of its windows - and Put back everything:"
           .. " your screen as it was before Headstart, any time you want it." },
@@ -34,11 +31,8 @@ local STEPS = {
       text = "What Headstart puts on your screen - the XP bar, combat bars, trinkets - and what it does to Blizzard's"
           .. " bars, windows and talent window. Its own menu, and its cards are on All features too." },
     { at = "setup", side = "below", title = "Character setup",
-      text = "Save your bars and interface on the character you play, plan bars from the ones you have, and put"
-          .. " them on your other characters. A character's own bars are kept the first time you open it there." },
-    { at = "levelling", side = "below", title = "Routes",
-      text = "Your runs recorded (This run, and the level splits), and help with a RestedXP guide: skip a quest, release"
-          .. " at a death skip, the level pace. Off until you turn it on there." },
+      text = "Save your bars and interface into a profile, plan bars from the ones you have, and put a profile on"
+          .. " any character. Nothing is saved or changed until you press the button." },
     { at = "arrange", side = "above", title = "Arrange",
       text = "Move Headstart's bars and windows on your screen. Also /hs move." },
     { page = "home", at = "qol", side = "belowright", title = "Quality of life", next = "Done",
@@ -215,9 +209,9 @@ end
 -- been changed and offers that, or the tour, or later. A button is an answer at once; its X and Escape only once it
 -- has stood a few seconds (Core.lua, WelcomeFirst: the Escape that ends a new character's opening flight closes
 -- every window, this one unseen).
--- An install made with YippYapp-oppsett gets it only with Classic and without Mango's settings: Headstart as new, and
--- the character's bars and keys from the tool already put on at its login (Headstart_Setup, AutoSetup). The card then
--- says so, and offers the tour or later. (With Mango's settings there is no "welcome" in the saved file.)
+-- An install made with YippYapp-oppsett gets it only with Classic and without Mango's settings: Headstart as new. Bars and
+-- keys go on only when Apply is pressed (a new character was set up by itself at its first login until 2026-11-18); a
+-- character set up already is told so, and offered the tour or later. (With Mango's settings there is no "welcome".)
 -- ---------------------------------------------------------------------------
 local card
 local FIRST = "Nothing that acts for you is on, and nothing on your bars has changed. Start with this character's bars,"

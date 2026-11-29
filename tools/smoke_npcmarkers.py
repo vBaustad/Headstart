@@ -249,6 +249,46 @@ def run():
     g.Fire("PLAYER_ENTERING_WORLD")
     check(at("nameplate4") is None and g.CV_WRITES == writes, "off: nothing listens, nothing is changed")
     lua.execute("CreateFrame = KEPT_CREATE")
+
+    # Nameplate crowd control: the game's icon for a Sap at the health bar's end, under Forever's level badge
+    # (Blizzard_NamePlateUnitFrame.lua: past the badge only when it is anchored "RIGHT", and Forever's is "TOPRIGHT")
+    lua.execute("""
+        local p = Plate("nameplate7", { name = "Scarlet Centurion", enemy = true })
+        local uf = p.UnitFrame
+        uf.HealthBarsContainer = CreateFrame("Frame")
+        uf.AurasFrame = { CrowdControlListFrame = CreateFrame("Frame"), LossOfControlFrame = CreateFrame("Frame") }
+        BADGE = CreateFrame("Frame") BADGE:Show()
+        BADGE.HookScript = function(self, what, fn) if what == "OnShow" then self.onShow = fn end end
+        uf.PlayerLevelDiffFrame = BADGE
+        -- Blizzard's own layout of the icons, as it does it on Forever
+        uf.UpdateControlAnchors = function(self)
+            self.AurasFrame.CrowdControlListFrame:SetPoint("LEFT", self.HealthBarsContainer, "RIGHT", 5, 0)
+            self.AurasFrame.LossOfControlFrame:SetPoint("LEFT", self.HealthBarsContainer, "RIGHT", 5, 0)
+        end
+        CC_UF = uf
+        function CC_LAYOUT() CC_UF:UpdateControlAnchors() if HOOKS.UpdateControlAnchors then HOOKS.UpdateControlAnchors(CC_UF) end end
+        function CC_AT() local pt = rawget(CC_UF.AurasFrame.CrowdControlListFrame, "pt") return pt and pt[2] end
+        function CC_LOC_AT() local pt = rawget(CC_UF.AurasFrame.LossOfControlFrame, "pt") return pt and pt[2] end""")
+    g.HOOKS.UpdateControlAnchors = None
+    g.CC_LAYOUT()
+    g.Fire("NAME_PLATE_UNIT_ADDED", "nameplate7")
+    check("plateCC" in YR.STARTS_OFF and same(g.CC_AT(), g.CC_UF.HealthBarsContainer) and g.HOOKS.UpdateControlAnchors is None,
+          "nameplate crowd control off on a new install: the game's place for it, nothing hooked")
+    db.plateCC = True
+    YR.ApplyParts()
+    check(same(g.CC_AT(), g.BADGE) and same(g.CC_LOC_AT(), g.BADGE),
+          "on: a plate already up has its crowd control beside the level badge")
+    g.CC_LAYOUT()
+    check(same(g.CC_AT(), g.BADGE), "and again after the game lays the plate out")
+    lua.execute("BADGE:Hide()")
+    g.CC_LAYOUT()
+    check(same(g.CC_AT(), g.CC_UF.HealthBarsContainer), "no badge showing: the game's place stands")
+    lua.execute("BADGE:Show() BADGE.onShow()")
+    check(same(g.CC_AT(), g.BADGE), "the badge shows after the layout: the icon goes beside it then")
+    db.plateCC = False
+    YR.ApplyParts()
+    g.CC_LAYOUT()
+    check(same(g.CC_AT(), g.CC_UF.HealthBarsContainer), "off again: the plate's next layout is the game's own")
     return bad
 
 

@@ -170,6 +170,22 @@ def run():
 
     YR.AltsForget("Anna-Realm")
     check(g.HeadstartAlts["Anna-Realm"] is None and YR.AltsHave(2592) is None, "a character forgotten: gone, and from what the tooltips say")
+
+    # Characters of another server - the beta's, in a saved file copied over - are not yours here (the owner,
+    # 2026-11-05: "I only have 4 characters"). The server is the GUID's; the realm's name was "PvP" in both.
+    lua.execute("""GUID = 'Player-6938-0068F11E' function UnitGUID(unit) return unit == 'player' and GUID or nil end
+        HeadstartAlts['Old-Beta'] = { name = 'Old', seen = 1760000000, money = 99, bags = { [2589] = 1 } }
+        HeadstartAlts['New-Live'] = { name = 'New', seen = 1793800000, money = 1, bags = { [4306] = 2 } }
+        HeadstartAlts['Other-Server'] = { name = 'Other', server = 4613, seen = 1793800000, money = 5, bags = { [2589] = 3 } }""")
+    YR.AltsNote()
+    YR.AltsForget("Nobody-Realm")           # (the tooltips' index made afresh)
+    check(g.HeadstartAlts["Bo-Realm"].server == 6938, "your server is noted, from your GUID")
+    names = [c.name for c in YR.AltsList().values()]
+    check(names == ["Bo", "New"], f"only this server's characters: one noted before servers were only if played since the game opened ({names})")
+    check(YR.AltsHave(2589) is None and [e.key for e in YR.AltsHave(4306).values()] == ["New-Live"],
+          "nor on an item's tooltip (the beta's account bank neither)")
+    check(YR.AltsGold()[0] == 7001, f"nor in your gold ({YR.AltsGold()[0]})")
+    check(not any(e.item == 2589 and e.who["Old-Beta"] for e in YR.AltsItems("*all").values()), "nor in All characters")
     YR.AltsForget()
     check(len(list(g.HeadstartAlts.keys())) == 0, "all of them forgotten")
     return bad

@@ -17,7 +17,7 @@
 --   Level 7     17:37    +0:20   48:45   -0:32   each level reached: its own time, what that level won or
 --                                                lost against the best run's, time from level 1, difference
 -- Outlined text straight on the screen by default; size, lines shown, background and position are
--- settings (YippRouteDB.splitsStyle, YippRouteDB.splitsPos) changed from the Headstart window.
+-- settings (YippRouteDB.splitsStyle, YippRouteDB.splitsPos) changed from the Headstart window (Journey, Level splits).
 local _, YR = ...
 
 local TICK = 0.5
@@ -422,7 +422,7 @@ local function Refresh(tick)
         frame.time:SetText(BLUE .. "Time:|r " .. GREY .. "asking the server...|r")
     elseif run and run.stopped then
         frame.xph:SetText(BLUE .. "Run stopped|r" .. (run.noBest and GREY .. "  (not a run to beat)|r" or ""))
-        frame.ding:SetText(GREY .. "Resume it on the This run page|r")
+        frame.ding:SetText(GREY .. "Resume it in Journey, Level splits|r")
         frame.time:SetText(BLUE .. "Time:|r " .. WHITE .. Clock(run.elapsed) .. "|r")
     elseif run then
         local level = UnitLevel("player")
@@ -739,14 +739,13 @@ function YR:StartSplits()
     end
 end
 
--- Stop run: the clock and the levels stop here, and the run log ends (until Resume). A stopped run
+-- Stop run: the clock and the levels stop here (until Resume). A stopped run
 -- still counts as a run to beat unless the player says it shouldn't (noBest: a missed quest, say).
--- These work on the character's saved record with the splits off too (Mine): the This run page stops
--- and resumes a run whether or not its time is on screen.
+-- These work on the character's saved record with the splits off too (Mine): Level splits on the Journey page stops
+-- and resumes a run whether or not its time is on screen. (It was the This run page's, until the routes went.)
 function YR:StopRun()
     local r = Mine()
     if r and not r.stopped then r.stopped = time() end
-    if YR.StopLog then YR:StopLog() end
     Refresh()
 end
 
@@ -759,14 +758,12 @@ function YR:ResumeRun()
         last = GetTime()
         AskPlayed()
     end
-    if YR.ResumeLog then YR:ResumeLog() end
     Refresh()
 end
 
 function YR:RunStopped()
     local r = Mine()
-    if r then return r.stopped ~= nil end
-    return YR.LogStopped ~= nil and YR.LogStopped() or false       -- never timed: the log knows
+    return r ~= nil and r.stopped ~= nil
 end
 function YR:RunCounts()
     local r = Mine()

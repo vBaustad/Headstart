@@ -5,10 +5,8 @@
 ## Group: Headstart
 ## X-License: CC BY-NC-SA 4.0
 ## LoadOnDemand: 1
-## SavedVariables: HeadstartScanDB
 ## RequiredDeps: Headstart
 
-QuestIDs.lua
 Perf.lua
 Editor.lua
 Welcome.lua

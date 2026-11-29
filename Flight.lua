@@ -545,6 +545,26 @@ local function OnTakeTaxi(i)
     watcher:SetScript("OnUpdate", WaitForTaxi)
 end
 
+-- The flight map: a destination's tooltip says how long the flight takes - as it was timed, or "about" from its
+-- length at the pace of the flights timed on this map (the owner, 2026-11-10: "we have the info to say how long it
+-- takes?"). Nothing where there is neither. Hooked with the taxi, once the timer is on; off, it returns at once.
+local function OnNodeEnter(button)
+    if not (part and part.on) or not YR.Option("flightTimer") or type(button) ~= "table" or not button.GetID then return end
+    if GameTooltip:GetOwner() ~= button then return end
+    local i = button:GetID()
+    if TaxiNodeGetType(i) ~= "REACHABLE" then return end
+    local from
+    for j = 1, NumTaxiNodes() do
+        if TaxiNodeGetType(j) == "CURRENT" then from = TaxiNodeName(j) end
+    end
+    local to = TaxiNodeName(i)
+    if not (from and to) then return end
+    local seconds, guess = Expected({ key = from .. ">" .. to, length = RouteLength(i), map = GetTaxiMapID and GetTaxiMapID() or 0 })
+    if not seconds then return end
+    GameTooltip:AddLine((guess and "Flight time: about " or "Flight time: ") .. Clock(seconds), 1, 1, 1)
+    GameTooltip:Show()
+end
+
 local function OnEvent(_, event)
     if event == "PLAYER_CONTROL_GAINED" then
         if flight and not UnitOnTaxi("player") then Landed() end
@@ -570,6 +590,8 @@ local function Begin(p)
     if not hooked then
         hooked = true
         hooksecurefunc("TakeTaxiNode", OnTakeTaxi)
+        -- (Blizzard's flight map, TaxiFrame.lua: the tooltip of a flight point)
+        if type(TaxiNodeOnButtonEnter) == "function" then hooksecurefunc("TaxiNodeOnButtonEnter", OnNodeEnter) end
     end
 end
 

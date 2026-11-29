@@ -24,7 +24,12 @@
 --   that", to hiding it while the NPC is lit).
 --   Shown only within 400 yards (RANGE; the owner, 2026-10-16: "only within a certain
 --   distance, so it isn't awful"): farther off, nothing is drawn. The yards small, under the mark.
---   Account options waypoint, waypointRXP (both off until turned on). Free while off: nothing listens,
+--   The game's own marker: a yellow diamond on the same spot, drawn by the game from the same data (C_Navigation), off
+--   unless the setting showInGameNavigation is on (Wowhead, 2026-11-19: /console showInGameNavigation 1). Both on is two
+--   marks on one spot, so while the game's is on ours draws nothing; the pin following RestedXP and the tooltips go on.
+--   The Marker choice on its card switches between the two (waypointLook = "game"); what the setting was before
+--   Headstart first changed it is kept (navWas) and put back as the world marker goes off.
+--   Account options waypoint, waypointRXP (both off until turned on), waypointLook. Free while off: nothing listens,
 --   nothing is made; on, four events and, while a marker shows, a look ten times a second.
 local _, YR = ...
 
@@ -168,8 +173,44 @@ local alphaNow, alphaGoal = 0, 0        -- (the one marker's: as it is, and as i
 local function Goal(_, a) alphaGoal = a end
 --- How it is heading to look (0 hidden, 1 shown; it eases there): for the tests.
 function YR.WorldMarkerGoal() return alphaGoal end
+-- The game draws its own marker (showInGameNavigation on): ours stays away, so there is one mark on the spot.
+local NAV_CVAR = "showInGameNavigation"
+local function GameDraws()
+    if not (C_CVar and C_CVar.GetCVarBool) then return false end
+    local ok, on = pcall(C_CVar.GetCVarBool, NAV_CVAR)
+    return ok and on == true
+end
+--- Whether the game's own marker is on (and so ours drawn nowhere).
+function YR.WorldMarkerGameOn() return GameDraws() end
+local function SetNav(on)
+    if not (C_CVar and C_CVar.SetCVar) or GameDraws() == on then return true end
+    if InCombatLockdown() then return false end
+    if YippRouteDB.navWas == nil then YippRouteDB.navWas = GameDraws() and "1" or "0" end
+    return pcall(C_CVar.SetCVar, NAV_CVAR, on and "1" or "0")
+end
+-- The world marker goes off: the setting as it was before Headstart first changed it.
+local function NavPutBack()
+    local was = YippRouteDB.navWas
+    if was == nil or not (C_CVar and C_CVar.SetCVar) or InCombatLockdown() then return end
+    pcall(C_CVar.SetCVar, NAV_CVAR, was)
+    YippRouteDB.navWas = nil
+end
+--- The Marker choice: the game's yellow diamond (true) or Headstart's mark. False when it couldn't be changed now (a fight).
+function YR.WorldMarkerUseGame(game)
+    if InCombatLockdown() then YR.Print("not in a fight: change the marker when it is over.") return false end
+    YippRouteDB.waypointLook = game and "game" or nil
+    local ok = SetNav(game and true or false)
+    if Place then Place() end
+    return ok and true or false
+end
+
 -- what it should be now (ten times a second, from Look)
 local function Decide(self)
+    if GameDraws() then
+        Goal(self, 0)
+        Drawn("nothing - the game draws its own marker (showInGameNavigation)")
+        return
+    end
     -- The same NPC: the marker over the very plate Glimmer lights (the marker found it the step's NPC), or Glimmer says
     -- it is the step's NPC. (Asking Glimmer alone failed in the game: RestedXP takes its arrow away near the NPC, and
     -- then Glimmer sees no guide leading - the marker, over that NPC's plate, stayed: "doesn't work", 2026-10-22.)
@@ -361,8 +402,12 @@ YR.Part(On, { "NAVIGATION_FRAME_CREATED", "NAVIGATION_FRAME_DESTROYED", "SUPER_T
     if event == "NAVIGATION_FRAME_DESTROYED" then return Detach() end
     Attach(event == "NAVIGATION_FRAME_CREATED" and region or Current())
 end, {
-    start = function() PlatesNow() Attach(Current()) end,
-    stop = function() Detach() wipe(plates) plateUnit = nil end,
+    start = function()
+        if YippRouteDB.waypointLook == "game" then SetNav(true) end
+        PlatesNow()
+        Attach(Current())
+    end,
+    stop = function() Detach() wipe(plates) plateUnit = nil NavPutBack() end,
 })
 
 --- Whether the marker shows now (for the tests).

@@ -2,43 +2,23 @@
 --   * Two trinket buttons on screen. Click one for the trinkets in your bags and click one of those to
 --     put it in that slot; right-click a button to use the trinket in it. A click, not a hover: a list
 --     that opens whenever the mouse goes past is in the way.
---   * Swap trinkets for me: your trinkets in an order you choose. When the one you wear has been used
---     (on a cooldown longer than the 30 seconds every trinket gets as it goes on) the first ready one in
---     your list goes in instead, and a higher one goes back in as soon as it's ready. A trinket that
---     isn't on the list - one you put on yourself - is left alone, so a manual swap stays.
---   * Swap when...: Carrot on a Stick (or what you choose) while you're mounted, and an item of your
---     choice while you swim; what you wore goes back on after.
+--   (Swap trinkets for me - by an order of your own - and the swaps when mounted or swimming were here too, until
+--   2026-11-18: the owner had them taken out. Every change of trinket is yours now.)
 --   * Gear sets: the game's own equipment sets, on keys (Key Bindings > AddOns > Headstart) and on
 --     /headstart gear <name or number>.
 -- Trinkets and armor can't be changed in a fight (only weapons can): a swap asked for in one happens
--- the moment it ends. The swaps it makes by itself are off until you turn them on, and pause while
--- you're flagged for PvP: on a PvP realm a swap at the wrong moment (still on the Carrot when someone
--- jumps you) costs a fight, so by default every change is yours.
+-- the moment it ends.
 --   How the buttons look and behave (all account options, each as it was unless set): trinketBarSize
 --   (a button's side, 38), trinketBarGap (6), trinketBarAlpha (1), trinketBarVertical, trinketBarShow
 --   ("combat" / "nocombat"; anything else: always), trinketBarNumbers (the cooldown's seconds, on unless
 --   turned off), trinketBarTips (on unless turned off), trinketBarLeft ("use": left-click uses and
 --   right-click lists; anything else the other way round), trinketFlyHover (the list opens when the
 --   mouse rests on a button), trinketFlyDir ("down" / "left" / "right"; anything else: up).
---   Swap trinkets for me, finer: trinketAutoBuff (a used trinket stays on while its effect runs; on
---   unless turned off), trinketAutoDelay (seconds a used trinket stays on at least, 0), trinketAutoSoon
---   (a trinket in your bags counts as ready with this many seconds left, 30: going on costs 30 anyway).
---   Account options (YippRouteDB, Settings, QoL, Trinkets & sets): trinketBar, trinketBarLocked,
---   trinketBarCount, trinketPvpPause (on unless turned off); trinketAuto, trinketMount, trinketSwim (off unless turned on),
---   trinketMountItem / trinketSwimItem (item IDs; nil = Carrot on a Stick / none), trinketMountSlot
---   (13 or 14, nil = 14), trinketBarPos. Per character (YippSetupCharDB.trinkets): order (item IDs,
---   first = most wanted), auto[13] / auto[14] (false = that slot is left alone), before (what the swap
---   when mounted or swimming took off).
+--   Account options (YippRouteDB, Settings, QoL, Trinkets & sets): trinketBar, trinketBarLocked, trinketBarCount (on
+--   unless turned off), trinketBarPos.
 local ADDON, YR = ...
 
 local SLOTS = { 13, 14 }
-local CARROT = 11122
-local USED = 31                -- longer than the 30 s cooldown a trinket gets as it goes on: it was used
--- Where an item of each kind goes, for the swap while swimming (anything but trinkets and rings).
-local EQUIP_SLOT = { INVTYPE_HEAD = 1, INVTYPE_NECK = 2, INVTYPE_SHOULDER = 3, INVTYPE_CHEST = 5,
-    INVTYPE_ROBE = 5, INVTYPE_WAIST = 6, INVTYPE_LEGS = 7, INVTYPE_FEET = 8, INVTYPE_WRIST = 9,
-    INVTYPE_HAND = 10, INVTYPE_CLOAK = 15, INVTYPE_TRINKET = 14 }
-
 local pending = {}             -- [slot] = item ID to put on when the fight ends
 
 -- Something was asked for in a fight (a trinket, a gear set, the bar shown or laid out): the end of the
@@ -54,27 +34,6 @@ local function Wait()
     waiter:RegisterEvent("PLAYER_REGEN_ENABLED")
 end
 
---- The swaps it makes by itself: this one turned on, and not while you're flagged for PvP (unless allowed).
-local function AutoOn(key)
-    if YippRouteDB[key] ~= true or not YR.QoLOn() then return false end
-    if YR.Option("trinketPvpPause") and UnitIsPVP and UnitIsPVP("player") then return false end
-    return true
-end
-YR.TrinketAutoOn = AutoOn
-local held = {}                -- [slot] = "mount" / "swim": the swap-when has it, auto stays out
-
-local function CharDB()
-    YippSetupCharDB = YippSetupCharDB or {}
-    local t = YippSetupCharDB.trinkets
-    if not t then
-        t = { order = {}, auto = {} }
-        YippSetupCharDB.trinkets = t
-    end
-    t.order, t.auto = t.order or {}, t.auto or {}
-    return t
-end
-YR.TrinketDB = CharDB
-
 local function Worn(slot) return GetInventoryItemID("player", slot) end
 
 -- An item is a trinket or it isn't, for good: asked once per item.
@@ -89,14 +48,10 @@ local function IsTrinket(id)
     return known
 end
 
-local function OnUse(id) return C_Item.GetItemSpell and C_Item.GetItemSpell(id) ~= nil end
-
 -- The bags are walked once for everything that asks where an item is, and how many trinkets are in
 -- them: the answer is kept until the bags or your gear change. The game says when they do, and that
--- is listened for while the bar or a swap is on (`watching`): until it says so, a pass every second
--- walks nothing. With all of it off nobody tells us, so the answer is good for the one moment only
--- (a second walk in the same moment is still saved). Asking item by item walked every slot for every
--- listed trinket, several times over, every second.
+-- is listened for while the bar is on (`watching`). With it off nobody tells us, so the answer is good for the one
+-- moment only (a second walk in the same moment is still saved).
 local where, bagTrinkets, walked, walkedAt = {}, 0, false, -1
 local watching = false
 
@@ -115,74 +70,6 @@ local function Bags()
         end
     end
 end
-
---- Where this item is in your bags (the first one), or nil.
-local function InBags(id)
-    Bags()
-    local at = where[id]
-    if at then return math.floor(at / 1000), at % 1000 end
-end
-
-local function WornIn(id)
-    for _, s in ipairs(SLOTS) do if Worn(s) == id then return s end end
-end
-
-local function Left(start, duration)
-    if issecretvalue and (issecretvalue(start) or issecretvalue(duration)) then return 0 end      -- kept from us: nothing to say
-    if not (start and duration) or start <= 0 or duration <= 0 then return 0 end
-    return math.max(0, start + duration - GetTime())
-end
-
---- Seconds left on an item's cooldown, worn (in that slot) or in your bags.
-local function CooldownLeft(id)
-    local s = WornIn(id)
-    if s then return Left(GetInventoryItemCooldown("player", s)) end
-    local bag, slot = InBags(id)
-    if bag then return Left(C_Container.GetContainerItemCooldown(bag, slot)) end
-    return 0
-end
-
---- Ready to use: no cooldown (worn: none but the 30 s from going on). A trinket with no use is always ready.
-local function Ready(id)
-    if not OnUse(id) then return true end
-    local left = CooldownLeft(id)
-    if WornIn(id) then return left <= USED end
-    return left <= 0.5
-end
-YR.TrinketReady = Ready
-
---- A trinket in your bags that the swap may put on: ready, or so nearly that the 30 seconds every
---- trinket gets as it goes on cover what is left.
--- (30 at most: past that, the one that went on still has more left than going on gives, reads as
--- used, and comes off again - two trinkets swapping every second)
-local function Soon() return math.max(0, math.min(30, tonumber(YippRouteDB.trinketAutoSoon) or 30)) end
-local function ReadySoon(id)
-    if not OnUse(id) then return true end
-    return CooldownLeft(id) <= math.max(0.5, Soon())
-end
-
---- The trinket you wear was used and should stay on a while yet: its effect is still on you (taking
---- it off ends most of them), or the seconds you asked it to stay haven't passed.
-local function Holding(id, slot)
-    local start, duration = GetInventoryItemCooldown("player", slot)
-    if issecretvalue and (issecretvalue(start) or issecretvalue(duration)) then return true end
-    if not (start and duration) or start <= 0 or duration <= USED then return false end      -- not used
-    local delay = tonumber(YippRouteDB.trinketAutoDelay) or 0
-    if delay > 0 and GetTime() - start < delay then return true end
-    if YippRouteDB.trinketAutoBuff == false then return false end
-    local name, spell = nil, nil
-    if C_Item.GetItemSpell then name, spell = C_Item.GetItemSpell(id) end
-    if spell and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
-        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, spell)
-        if ok and aura ~= nil then return true end
-    end
-    if name and C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
-        local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
-        if ok and aura ~= nil then return true end
-    end
-    return false
-end
-YR.TrinketHolding = Holding
 
 --- Can't change gear right now: a fight, a cast, dead, or something on the cursor.
 local function Busy()
@@ -218,99 +105,6 @@ function YR.TrinketEquip(id, slot)
     pending[slot] = nil
     local fn = (C_Item and C_Item.EquipItemByName) or EquipItemByName
     if fn then fn(id, slot) end
-end
-
--- ---------------------------------------------------------------------------
--- Swap trinkets for me
--- ---------------------------------------------------------------------------
-local ranks = {}            -- [item] = its place in your list (the one table, filled anew each pass)
-
---- One pass: at most one swap (the bags move under a swap). Returns the item it put on, and the slot.
-function YR.TrinketAuto()
-    if not AutoOn("trinketAuto") or Busy() then return nil end
-    local db = CharDB()
-    local order = db.order
-    if #order == 0 then return nil end
-    local rank = ranks
-    for k in pairs(rank) do rank[k] = nil end
-    for i, id in ipairs(order) do rank[id] = i end
-    for _, s in ipairs(SLOTS) do
-        local cur = Worn(s)
-        -- not a slot it looks after: turned off, held by a swap-when, or a trinket you put on yourself
-        if db.auto[s] ~= false and not held[s] and not pending[s] and (not cur or rank[cur]) then
-            local curReady = cur and (Ready(cur) or Holding(cur, s))
-            for _, id in ipairs(order) do
-                if id == cur then
-                    if curReady then break end            -- the best ready one is on already (or is still at work)
-                elseif not WornIn(id) and InBags(id) and ReadySoon(id) then
-                    YR.TrinketEquip(id, s)
-                    return id, s
-                end
-            end
-        end
-    end
-    return nil
-end
-
---- In the list or not: at the end when added.
-function YR.TrinketToggleList(id)
-    local order = CharDB().order
-    for i, v in ipairs(order) do
-        if v == id then table.remove(order, i) return false end
-    end
-    order[#order + 1] = id
-    return true
-end
-
-function YR.TrinketMove(id, by)
-    local order = CharDB().order
-    for i, v in ipairs(order) do
-        if v == id then
-            local j = math.max(1, math.min(#order, i + by))
-            table.remove(order, i)
-            table.insert(order, j, id)
-            return
-        end
-    end
-end
-
--- ---------------------------------------------------------------------------
--- Swap when mounted / swimming
--- ---------------------------------------------------------------------------
-local WHEN = {
-    { key = "mount", option = "trinketMount", test = function() return IsMounted and IsMounted() end,
-      item = function() return YippRouteDB.trinketMountItem or CARROT end,
-      slot = function() return YippRouteDB.trinketMountSlot or 14 end },
-    { key = "swim", test = function() return IsSwimming and IsSwimming() end,
-      option = "trinketSwim",
-      item = function() return YippRouteDB.trinketSwimItem end,
-      slot = function(id)
-          local _, _, _, loc = C_Item.GetItemInfoInstant(id)
-          return loc == "INVTYPE_TRINKET" and (YippRouteDB.trinketMountSlot or 14) or EQUIP_SLOT[loc]
-      end },
-}
-
-function YR.TrinketWhen()
-    local db = CharDB()
-    db.before = db.before or {}
-    for _, w in ipairs(WHEN) do
-        local on = AutoOn(w.option)
-        local id = on and w.item()
-        local slot = id and w.slot(id)
-        local was = db.before[w.key]
-        if id and slot and w.test() then
-            if not was and Worn(slot) ~= id and InBags(id) and not InCombatLockdown() then
-                db.before[w.key] = { slot = slot, id = Worn(slot) or 0 }
-                held[slot] = w.key
-                YR.TrinketEquip(id, slot)
-            end
-        elseif was then
-            -- off the mount / out of the water: what you wore goes back on
-            if was.id ~= 0 and InBags(was.id) then YR.TrinketEquip(was.id, was.slot) end
-            db.before[w.key] = nil
-            held[was.slot] = nil
-        end
-    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -389,6 +183,20 @@ function YR.TrinketLook()
     }
 end
 
+--- A button under the mouse lights up: its edge in the accent colour and a soft fill over the icon - all there is
+--- to see with tooltips off (the owner, 2026-11-13: "hover can just have a box glow"). The fill is made the first
+--- time a button lights. b.edges: its border (S.Border).
+function YR.TrinketGlow(b, on)
+    local S = YR.Style
+    if on and not b.glow then
+        b.glow = b:CreateTexture(nil, "OVERLAY", nil, 1)
+        b.glow:SetAllPoints(b.icon)
+        b.glow:SetColorTexture(unpack(S.C.accentD))
+    end
+    if b.glow then b.glow:SetShown(on and true or false) end
+    if b.edges then b.edges:Color(on and S.C.accent or S.C.lineHi) end
+end
+
 --- Where a list of `w` by `h` goes beside the button it belongs to, for the direction chosen.
 function YR.TrinketFlyPlace(list, button, dir)
     list:ClearAllPoints()
@@ -400,22 +208,15 @@ end
 
 -- The buttons' faces. Cooldown events come several to a cast: they touch only the cooldown swipe, and
 -- only when the cooldown is a different one (setting the same one again restarts the sweep). Icons
--- and the auto mark follow your gear and settings. Nothing is done while the bar isn't on screen.
+-- follow your gear. Nothing is done while the bar isn't on screen.
 local function Paint(cooldownsOnly)
     if not bar or not bar:IsShown() then return end
-    local db = not cooldownsOnly and CharDB() or nil
     for _, s in ipairs(SLOTS) do
         local b = buttons[s]
-        if db then
+        if not cooldownsOnly then
             local tex = GetInventoryItemTexture("player", s)
             b.icon:SetTexture(tex or "Interface\\PaperDoll\\UI-PaperDoll-Slot-Trinket")
             b.icon:SetDesaturated(tex == nil)
-            -- a small mark while "swap trinkets for me" looks after this slot
-            local id = Worn(s)
-            local auto = AutoOn("trinketAuto") and db.auto[s] ~= false and #db.order > 0
-            local listed = not id
-            for _, v in ipairs(db.order) do if v == id then listed = true end end
-            b.auto:SetShown(auto and listed)
             -- what waits for the fight to end, small in the corner
             local queued = pending[s]
             if queued then
@@ -453,7 +254,7 @@ local function OpenFlyout(slot)
         flyout.items = {}
         flyout.hint = S.Text(flyout, 11, S.C.muted)
         flyout.hint:SetPoint("BOTTOMLEFT", 8, 6)
-        flyout.hint:SetText("Click: wear  ·  Right-click: in or out of your swap list")
+        flyout.hint:SetText("Click: wear")
         if _G.UISpecialFrames then table.insert(UISpecialFrames, "HeadstartTrinketFlyout") end
     end
     flyout.slot = slot
@@ -468,9 +269,6 @@ local function OpenFlyout(slot)
             end
         end
     end
-    local order = CharDB().order
-    local rank = {}
-    for i, id in ipairs(order) do rank[id] = i end
     for i, id in ipairs(list) do
         local b = flyout.items[i]
         if not b then
@@ -480,8 +278,6 @@ local function OpenFlyout(slot)
             b.icon = b:CreateTexture(nil, "ARTWORK")
             b.icon:SetAllPoints()
             b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-            b.rank = S.Text(b, 12, S.C.gold or S.C.accent)
-            b.rank:SetPoint("BOTTOMRIGHT", -2, 2)
             b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             b:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -489,28 +285,22 @@ local function OpenFlyout(slot)
                 GameTooltip:Show()
             end)
             b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            b:SetScript("OnClick", function(self, which)
-                if which == "RightButton" then
-                    YR.TrinketToggleList(self.id)
-                    OpenFlyout(flyout.slot) OpenFlyout(flyout.slot)      -- shut and open: new numbers
-                else
-                    YR.TrinketEquip(self.id, flyout.slot)
-                    CloseFlyout()
-                end
+            b:SetScript("OnClick", function(self)
+                YR.TrinketEquip(self.id, flyout.slot)
+                CloseFlyout()
                 Paint()
             end)
             flyout.items[i] = b
         end
         b.id = id
         b.icon:SetTexture(C_Item.GetItemIconByID and C_Item.GetItemIconByID(id))
-        b.rank:SetText(rank[id] and tostring(rank[id]) or "")
         b:Show()
     end
     for i = #list + 1, #flyout.items do flyout.items[i]:Hide() end
     local cols = math.max(1, math.min(6, #list))
     flyout:SetSize(math.max(250, 16 + cols * 40), 30 + math.max(1, math.ceil(#list / 6)) * 40)
     if #list == 0 then flyout.hint:SetText("No other trinkets in your bags") else
-        flyout.hint:SetText("Click: wear  ·  Right-click: in or out of your swap list") end
+        flyout.hint:SetText("Click: wear") end
     local look = YR.TrinketLook()
     YR.TrinketFlyPlace(flyout, buttons[slot], look.dir)
     -- opened by the mouse resting on a button: it goes when the mouse has left both for a moment
@@ -572,7 +362,7 @@ local function Build()
         -- hears the release: said here that it acts on the release, or a right-click did nothing
         b:SetAttribute("useOnKeyDown", false)
         b:RegisterForDrag("LeftButton")
-        S.Border(b, S.C.lineHi)
+        b.edges = S.Border(b, S.C.lineHi)
         b.icon = b:CreateTexture(nil, "ARTWORK")
         b.icon:SetPoint("TOPLEFT", 1, -1)
         b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -583,11 +373,6 @@ local function Build()
         b.queued:SetPoint("BOTTOMLEFT", 2, 2)
         b.queued:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         b.queued:Hide()
-        b.auto = b:CreateTexture(nil, "OVERLAY")
-        b.auto:SetSize(8, 8)
-        b.auto:SetPoint("TOPRIGHT", -3, -3)
-        S.ArtTexture(b.auto, "dot")
-        b.auto:SetVertexColor(unpack(S.C.green))
         b:SetScript("PostClick", function(_, which)
             local left = YR.TrinketLook().left == "list"
             if which == (left and "LeftButton" or "RightButton") then OpenFlyout(s) end
@@ -596,6 +381,7 @@ local function Build()
         b:SetScript("OnDragStop", function() bar:GetScript("OnDragStop")(bar) end)
         b:SetScript("OnEnter", function(self)
             local look = YR.TrinketLook()
+            YR.TrinketGlow(self, true)
             if look.hover and not (flyout and flyout:IsShown() and flyout.slot == s) then OpenFlyout(s) end
             if not look.tips then return end
             GameTooltip:SetOwner(self, look.dir == "up" and "ANCHOR_BOTTOM" or "ANCHOR_TOP")
@@ -604,7 +390,10 @@ local function Build()
                 or "Click: use  ·  Right-click: your other trinkets", 0.6, 0.6, 0.6)
             GameTooltip:Show()
         end)
-        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:SetScript("OnLeave", function(self)
+            YR.TrinketGlow(self, false)
+            if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+        end)
         buttons[s] = b
     end
     Paint()
@@ -737,17 +526,11 @@ function YR.TrinketAfterFight()
     Paint()
 end
 
--- Free while off (YR.Part, Core.lua). Three parts, each on only while what it serves is:
---   the bar: a loading screen, a fight starting (a drag and the list are ended) and the cooldowns;
---   the bags and your gear changing: for the bar, and for the swaps (where your trinkets are);
---   once a second: the swaps only - cooldowns run out without an event, and mounting and swimming
---   have none we can rely on.
+-- Free while off (YR.Part, Core.lua). Two parts, both on only while the bar is:
+--   a loading screen, a fight starting (a drag and the list are ended) and the cooldowns;
+--   the bags and your gear changing (where your trinkets are, and how many buttons show).
+-- (A third ticked once a second for the swaps, until they were taken out on 2026-11-18.)
 local function BarOn() return YR.Option("trinketBar") end
-local function SwapsOn()
-    local db = YippRouteDB
-    return (db.trinketAuto == true or db.trinketMount == true or db.trinketSwim == true) and YR.QoLOn()
-end
-local function WatchOn() return BarOn() or SwapsOn() end
 
 local function OnBarEvent(_, event)
     if event == "SPELL_UPDATE_COOLDOWN" or event == "BAG_UPDATE_COOLDOWN" then Paint(true) return end
@@ -779,32 +562,11 @@ end
 local function WatchStart() watching, walked = true, false end
 local function WatchStop() watching, walked = false, false end
 
-local function EverySecond()
-    if InCombatLockdown() then return end
-    YR.TrinketWhen()
-    YR.TrinketAuto()
-end
--- The swaps turned off (or all of quality of life) while one of them has something of yours off:
--- what you wore goes back on, as it would at the next second had they stayed on.
-local swapsLate
-local function SwapsStop()
-    if not InCombatLockdown() then YR.TrinketWhen() return end
-    -- turned off in a fight: gear can't be changed now, so it goes back on when the fight ends (the part
-    -- is off by then and hears nothing: a listener of its own, for that one moment)
-    swapsLate = swapsLate or CreateFrame("Frame")
-    swapsLate:RegisterEvent("PLAYER_REGEN_ENABLED")
-    swapsLate:SetScript("OnEvent", function(self)
-        self:UnregisterEvent("PLAYER_REGEN_ENABLED")
-        YR.TrinketWhen()
-    end)
-end
-
 local started
 function YR.StartTrinkets()
     if started then return end
     started = true
     YR.Part(BarOn, { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN" },
         OnBarEvent, { start = BarShow, stop = BarHide, again = BarShow })
-    YR.Part(WatchOn, { "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED" }, OnChange, { start = WatchStart, stop = WatchStop })
-    YR.Part(SwapsOn, nil, nil, { tick = EverySecond, every = 1, stop = SwapsStop })
+    YR.Part(BarOn, { "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED" }, OnChange, { start = WatchStart, stop = WatchStop })
 end

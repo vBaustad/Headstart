@@ -76,7 +76,10 @@ BUDGET = {
     # waited for until it first loads - one frame and two events (an addon loading, the world entered), neither
     # hot, both let go of once the window is there. Only on a character below level 10: past it, nothing. Before:
     # events 42, frames 14.
-    "new": {"hot": 9, "events": 44, "tickers": 1, "onupdate": 0, "frames": 15, "hooks": 4, "kb": 1},
+    # Lowered 2026-11-18: the trim (the owner had the routes, the run log, the splits, the auto trainer, restock, the bank
+    # and mail, upgrades, the instance tracker, the death recap and quest sharing taken out): what a new install listened
+    # for of theirs went with them. Before: hot 9, events 44, frames 15.
+    "new": {"hot": 6, "events": 33, "tickers": 1, "onupdate": 0, "frames": 13, "hooks": 4, "kb": 1},
 }
 # Everything switched on, as the settings would do it (each feature's own switch, then what the settings
 # call to make it show), and everything switched off again (the main switches, as the settings do it).
@@ -84,15 +87,13 @@ SWITCH_ON = """
     local db, T = YippRouteDB, HEADSTART
     for key in pairs(T.STARTS_OFF) do if key ~= "xpbar" then db[key] = true end end       -- (xpbar: a table of its own)
     for _, key in ipairs({ "camp", "flightTimer", "remindTrainer", "remindTalents", "durability",
-        "simTooltip", "skipCinematic", "minimapButton", "logging", "showSplits",
-        "campReminder", "buyLater", "sellGuard", "groupPanel", "trinketAuto", "mailAuto", "shareAll", "moveBag",
-        "moveReagentBag" }) do db[key] = true end
-    db.routes, db.bagBar, db.microMenu, db.chatStrip, db.whisperSound, db.talentFade = true, "hover", "hide", "slim", "ring", 40
+        "skipCinematic", "minimapButton", "moveBag", "moveReagentBag" }) do db[key] = true end
+    db.bagBar, db.microMenu, db.chatStrip, db.whisperSound, db.talentFade = "hover", "hide", "slim", "ring", 40
     local s = T.SwingDB() s.on, s.health, s.power, s.cast, s.combo, s.range = true, true, true, true, true, true
     T.XPBarDB().on = true
     T:RewardSettings().on = true
-    for _, apply in ipairs({ "XPBarApply", "TalentFadeApply", "InstanceHudApply", "RXPSkinApply", "DamageSkinApply",
-        "BarHideApply", "SwingApply", "WindowScaleApply", "RecapApply", "ChatLogApply", "LootFeedApply", "TrinketPaint" }) do
+    for _, apply in ipairs({ "XPBarApply", "TalentFadeApply", "DamageSkinApply",
+        "BarHideApply", "SwingApply", "WindowScaleApply", "ChatLogApply", "LootFeedApply", "TrinketPaint" }) do
         if T[apply] then pcall(T[apply]) end
     end
     T.ApplyParts()
@@ -102,9 +103,7 @@ SWITCH_OFF = """
     local db, T = YippRouteDB, HEADSTART
     T.Print = function() end
     T.SetQoLOn(false)
-    db.routes, db.minimapButton, db.logging, db.showSplits = false, false, false, false
-    for _, key in ipairs({ "deathSkipRelease", "campReminder", "buyLater", "sellGuard", "groupPanel", "groupAccept",
-        "groupShare", "skipQuests" }) do db[key] = false end
+    db.minimapButton = false
     T.ApplyParts()
     RunLater()
 """
@@ -115,8 +114,8 @@ SWITCH_OFF = """
 EACH = """
     local db, T = YippRouteDB, HEADSTART
     T.Print = function() end
-    local APPLY = { "XPBarApply", "TalentFadeApply", "InstanceHudApply", "RXPSkinApply", "DamageSkinApply", "BarHideApply",
-        "SwingApply", "WindowScaleApply", "RecapApply", "ChatLogApply", "LootFeedApply", "TrinketPaint" }
+    local APPLY = { "XPBarApply", "TalentFadeApply", "DamageSkinApply", "BarHideApply",
+        "SwingApply", "WindowScaleApply", "ChatLogApply", "LootFeedApply", "TrinketPaint" }
     local function Apply()
         for _, a in ipairs(APPLY) do if T[a] then pcall(T[a]) end end
         T.ApplyParts()
@@ -132,13 +131,12 @@ EACH = """
     local list = {}
     local function Key(k) list[#list + 1] = { k, function() db[k] = true end, function() db[k] = false end } end
     for k in pairs(T.STARTS_OFF) do if k ~= "xpbar" then Key(k) end end
-    for _, k in ipairs({ "trinketAuto", "mailAuto", "shareAll", "moveBag", "moveReagentBag", "logging", "showSplits",
-        "campReminder", "buyLater", "sellGuard", "groupPanel" }) do Key(k) end
+    for _, k in ipairs({ "moveBag", "moveReagentBag" }) do Key(k) end
     for _, k in ipairs({ "camp", "flightTimer", "remindTrainer", "remindTalents", "durability",
-        "simTooltip", "skipCinematic", "minimapButton", "journey" }) do
+        "skipCinematic", "minimapButton", "journey" }) do
         list[#list + 1] = { k, function() db[k] = false end, function() db[k] = nil end }
     end
-    for _, v in ipairs({ { "routes", true, false }, { "bagBar", "hover" }, { "microMenu", "hide" }, { "chatStrip", "slim" },
+    for _, v in ipairs({ { "bagBar", "hover" }, { "microMenu", "hide" }, { "chatStrip", "slim" },
         { "whisperSound", "ring" }, { "talentFade", 40 } }) do
         list[#list + 1] = { v[1], function() db[v[1]] = v[2] end, function() db[v[1]] = v[3] end }
     end
@@ -168,7 +166,7 @@ EACH = """
 # which is moved to this character's own file at logout (RunStore.lua) whatever is switched off since
 LEFT_ON = {"ADDON_LOADED", "PLAYER_LOGOUT"}
 
-OFF = "{ qolOff = true, routes = false, setupOn = false, quiet = 2, minimapButton = false, logging = false, showSplits = false }"
+OFF = "{ qolOff = true, setupOn = false, quiet = 2, minimapButton = false }"
 
 
 def measure(saved="nil", toggled=False, each=False):
@@ -307,7 +305,7 @@ def run(listing=False):
           f"{len(left)} events ({', '.join(left)}), {off[1]} tickers, {off[2]} per-frame scripts on shown frames")
     bad += not ok
     n, moved, left = measure("nil", each=True)
-    ok = left == "" and moved > 30
+    ok = left == "" and moved >= 25          # (a floor, so the test can't pass by switching nothing: 29 of the 38 after the trim)
     print(("ok  " if ok else "FAIL"), f"each of {n} features switched by itself and back: what listens and ticks is as before"
           f" ({moved} of them change it while switched)" + ("" if left == "" else f" - NOT for: {left}"))
     bad += not ok

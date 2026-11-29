@@ -17,7 +17,7 @@ function YR:BuildOptions()
         title:SetText("Headstart")
         local note = S.Text(panel, 13, S.C.muted)
         note:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-        note:SetText("Quality of life, routes, this run, sharing and settings are in Headstart's own window.")
+        note:SetText("Quality of life, character setup and settings are in Headstart's own window.")
         -- Settings stays open (closing it from addon code is forbidden); our window sits above it
         local open = S.Button(panel, "Open Headstart", function()
             YR:ToggleWindow("settings")
@@ -46,15 +46,6 @@ local icons            -- LibDBIcon, once our button is its
 -- What the button says under the mouse: the same lines on LibDBIcon's tooltip and on our own button's.
 local function Tip(tip)
     tip:AddLine("Headstart")
-    if YR.InstanceCounts and YR.Option("instanceTrack") then
-        local hour, day, wait = YR.InstanceCounts()
-        local perHour, perDay = YR.InstanceLimits()
-        -- nothing about instances for someone who hasn't been in one today
-        if day > 0 then
-            tip:AddLine(("Instances: %d/%d this hour, %d/%d today%s"):format(hour, perHour, day, perDay,
-                wait and ("  (next in " .. YR.InstanceClock(wait) .. ")") or ""), 0.6, 0.8, 1)
-        end
-    end
     -- your gold in all (Characters): here too, for where another addon draws the bag and its coins
     if YR.AltsOn and YR.AltsOn() and YippRouteDB.altsGold ~= false then
         local sum, list = YR.AltsGold()
@@ -168,8 +159,6 @@ function YR.WindowList()
         -- (it was three clicks deep: Character setup, Interface, the third row)
         Add(YS.SaveInterface ~= nil, "Save interface", function() YS:SaveInterface() end)
     end
-    Add(YR.Option("instanceTrack"), "Instance log", function() if YR.LoadWindow() then YR.InstanceLogShow() end end)
-    Add(YR.Option("deathRecap"), "The last time you died", function() YR.RecapShow() end)
     Add(true, "Settings", function() YR:ToggleSettings() end)
     Add(true, "Headstart tour", function() if YR.LoadWindow() then YR.WelcomeShow() end end)
     return out
