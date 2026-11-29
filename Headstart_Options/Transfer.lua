@@ -633,10 +633,10 @@ local function Build()
         else
             local more = {}
             if #data.acts > 0 then more[#more + 1] = "it would switch on " .. table.concat(data.acts, ", ") end
-            if data.code > 0 then more[#more + 1] = ("%d of its macros or routes run code (/run, /script)"):format(data.code) end
-            Say(("Read: %d settings, %d bar %s, %d %s, %d of your own %s. Import puts them in place of what you have here (kept,"
+            if data.code > 0 then more[#more + 1] = ("%d of its macros run code (/run, /script)"):format(data.code) end
+            Say(("Read: %d settings, %d bar %s, %d %s. Import puts them in place of what you have here (kept,"
                 .. " to undo) and reloads.%s"):format(data.settings, data.profiles, data.profiles == 1 and "profile" or "profiles",
-                data.macros, data.macros == 1 and "macro" or "macros", data.routes, data.routes == 1 and "route" or "routes",
+                data.macros, data.macros == 1 and "macro" or "macros",
                 #more > 0 and (" But " .. table.concat(more, ", and ") .. ": Import leaves those out, and what acts for you stays"
                     .. " as it is here. The red button takes all of it - right only for a text of your own.") or ""), #data.acts > 0)
         end
@@ -656,7 +656,7 @@ local function Build()
     win.import = S.Button(win, "Import and reload", function() Bring(false) end, nil, 150)
     win.import:SetPoint("LEFT", win.readB, "RIGHT", 8, 0)
     win.importAll = S.Button(win, "All of it (my own text)", function() Bring(true) end, "danger", 190)
-    win.importAll.tip = "Also what acts for you (mail, restock, trainer, invites...) and macros and routes that run code. Only for a text you exported yourself"
+    win.importAll.tip = "Also what acts for you (invites, quest rewards...) and macros that run code. Only for a text you exported yourself"
     win.importAll:SetPoint("LEFT", win.import, "RIGHT", 8, 0)
     win.undo = S.Button(win, "Undo last import", function()
         if InCombatLockdown() then return end

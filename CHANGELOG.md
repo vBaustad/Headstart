@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 - **Headstart is smaller: the features hardly anyone used are gone.** The Routes tab is gone with the routes themselves: Next route, All routes, This run, the route settings, level pace, Skip quest, releasing at death skips, keeping and buying a route's items, group play and the run log. Also gone: Quest sharing, the class trainer's auto-train, Restock, the bank's Deposit button, Mail to alt, Upgrades (the estimate and the alerts), the Instance tracker, the Death recap, Craftable items, the screenshot at every level, swapping trinkets by an order of your own or when mounted or swimming, the RestedXP skin and Edit Mode outlines. The window has three tabs: QoL, Interface and Character setup. A setting you had on for one of these simply stops; nothing else changes. Headstart Routes, if you have it installed, is no longer read and can be turned off in the AddOn list.
 - **Level splits stay, on the Journey page.** Their settings, Stop this run and A run to beat are a card there (QoL, Journey, and on All features), and `/headstart splits on`, `off` or `reset` works as before. On a new install the splits box starts off; where the routes were on, it stays as you had it.
@@ -20,8 +20,8 @@
 - **The shaman's ready-made burst macro is LM Burst: Lightning Mastery, trinkets, then Lightning Bolt.** It was EM Burst, for Elemental Mastery, which the game renamed Lightning Mastery, so it was no longer offered.
 - **Journey: gold earned is what you made, not all that passed through your bags.** Gold from the auction house, the mail and trades was counted as earned, while what you paid there went to spent, so a character that traded showed thousands of gold earned. Now what they took is set against what they brought, and only the difference counts, as earned or spent. Chapters already written are told the new way too.
 - **Journey: flights are counted as flights.** The fare is taken just after the flight map closes, so every flight went under other spending and the gold page's "Spent on flights" stayed empty.
-- **Trinket buttons: the gap between them and their tooltips can be set** (Interface, Trinkets & gear sets). A button under the mouse now lights up; with Tooltips off, that is all it does.
-- **Nameplate crowd control (new; Interface, Windows; off until you turn it on).** The game shows a Sap, stun or fear on an enemy's nameplate as an icon at the right end of the health bar, where the level badge covers it. On, the icon sits to the right of the level instead.
+- **Trinket buttons: the gap between them can be set, and their tooltips turned off** (Interface, Trinkets & gear sets). A button under the mouse now lights up; with Tooltips off, that is all it does.
+- **Nameplate crowd control (new; Interface, Bars & windows; off until you turn it on).** The game shows a Sap, stun or fear on an enemy's nameplate as an icon at the right end of the health bar, where the level badge covers it. On, the icon sits to the right of the level instead.
 - **The flight map says how long a flight takes** (with Flight timer on). Hover a flight point: a flight you have timed shows its time, and one you haven't taken yet an estimate from its length ("about"), once a flight on that map has been timed.
 - **The Invite and Leave buttons are gone** (Group, and All features). The key bindings to invite your target and leave the group stay (Key Bindings, AddOns, Headstart), and so do /headstart inv and /headstart leave.
 - **Characters shows only the characters of the server you play on.** Settings brought over from the beta brought its characters along, into your gold, item tooltips and the Characters window. A character you haven't played since the game opened comes back the next time you log it in.

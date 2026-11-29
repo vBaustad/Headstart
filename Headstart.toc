@@ -2,7 +2,7 @@
 ## Title: Headstart
 ## Notes: Quality of life for WoW: Forever: camps, an XP bar, swing and cast bars, flight and boat timers, quest helpers, and your bars and interface saved as profiles.
 ## Author: vBaustad
-## Version: 0.11.2
+## Version: 0.12.0
 ## X-License: CC BY-NC-SA 4.0
 ## X-Website: https://github.com/vBaustad/Headstart
 ## X-Curse-Project-ID: 1719292

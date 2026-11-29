@@ -3917,7 +3917,7 @@ local function BuildSettings(page)
     local move = S.Button(page, "Move settings", function() YR.TransferShow() end, "ghost", 110)
     move:SetPoint("RIGHT", welcome, "LEFT", -2, 0)
     move:SetTextColour(S.C.sub)
-    move.tip = "Your settings, bar profiles and routes as a text, to take to another install: the live game, another computer, a friend. Also /headstart transfer"
+    move.tip = "Your settings and bar profiles as a text, to take to another install: the live game, another computer, a friend. Also /headstart transfer"
     settings.tab = "home"
 end
 
