@@ -39,6 +39,27 @@ C_Item = {
     GetItemInfoInstant = function(id) local k = KINDS[id] or { 15, 0 } return id, "", "", "", 1, k[1], k[2] end,
     GetItemQualityByID = function(id) return QUALITY[id] or 1 end,
 }
+-- what is worn, by slot: a link as the game gives it (shaped as the links in the live saved files, 2026-12-03), or a
+-- number - an item worn whose link can't be read yet
+LINKS = 0
+WORN = {
+    [3] = "|cff1eff00|Hitem:10189::::::::34:1488::1:1:12751:1:28:5239:::::|h[Swashbuckler's Shoulderpads of the Bandit]|h|r",
+    [5] = "|cffffffff|Hitem:13169::::::::34:1488::1::1:28:5239:::::|h[Tressermane Leggings]|h|r",
+    [11] = "|cff1eff00|Hitem:9999::::::::34:1488::1:1:12751:1:28:5239:::::|h[Ring of the Bandit]|h|r",
+    [12] = "|cff1eff00|Hitem:9999::::::::34:1488::1:1:12760:1:28:5239:::::|h[Ring of the Bear]|h|r",
+    [16] = "|cff0070dd|Hitem:2000:1900:::::::34:1488::1:2:6655:1500:1:28:5239:::::|h[Sword]|h|r",
+    [18] = "|cff1eff00|Hitem:4000::::::-39:123:34:1488:::::::::|h[Bow of the Monkey]|h|r",
+}
+function GetInventoryItemLink(unit, slot)
+    LINKS = LINKS + 1
+    local w = unit == "player" and WORN[slot]
+    return type(w) == "string" and w or nil
+end
+function GetInventoryItemID(unit, slot)
+    local w = unit == "player" and WORN[slot]
+    if type(w) == "number" then return w end
+    return type(w) == "string" and tonumber(w:match("item:(%d+)")) or nil
+end
 C_Timer = { After = function(s, fn) LATER[#LATER + 1] = fn end }
 GameTooltip = { lines = {} }
 function GameTooltip:AddDoubleLine(a, b) self.lines[#self.lines + 1] = a .. " = " .. b end
@@ -93,6 +114,60 @@ def run():
     check(len(me.cur) == 1 and me.cur[1].name == "Honor" and me.cur[1].qty == 300, "its currencies, the ones it has any of")
     reads = g.READS
     check(reads == 10, f"one look at each slot ({reads})")
+
+    # what it wears, for what reads the saved file (the gold chat's scripts, 2026-12-03): slot -> item and bonus IDs
+    def gear():
+        return {int(k): v for k, v in (g.HeadstartAlts["Anna-Realm"].gear or {}).items()}
+
+    events = list(part.events.values())
+    check("PLAYER_EQUIPMENT_CHANGED" in events, "listened for: a change to what you wear")
+    worn = gear()
+    check(worn.get(3) == "10189:12751", f"a random-suffix green: its item ID and the bonus ID that is its suffix ({worn.get(3)})")
+    check(worn.get(5) == "13169", f"an item with no bonus: its item ID alone ({worn.get(5)})")
+    check(worn.get(11) == "9999:12751" and worn.get(12) == "9999:12760",
+          f"two greens of one item ID, of the Bandit and of the Bear: told apart ({worn.get(11)}, {worn.get(12)})")
+    check(worn.get(16) == "2000:1500:6655", f"its bonus IDs smallest first, the enchant left out ({worn.get(16)})")
+    check(worn.get(18) == "4000:s-39", f"a link whose suffix field is set: kept, after the item ID ({worn.get(18)})")
+    check(sorted(worn) == [3, 5, 11, 12, 16, 18], f"an empty slot: nothing ({sorted(worn)})")
+    import re
+    check(all(re.fullmatch(r"\d+(:s-?\d+)?(:\d+)*", v) for v in worn.values()),
+          "no name, no colour, no link: only numbers")
+    links = g.LINKS
+    check(links == 19, f"one look at each of the 19 slots ({links})")
+    part.handler(None, "BAG_UPDATE_DELAYED")
+    lua.execute("LATER[#LATER]()")
+    check(g.LINKS == links, "your bags change: what you wear isn't read again")
+    lua.execute("""WORN[5] = "|cff1eff00|Hitem:7000::::::::34:1488::1:1:12751:::::::|h[Chest]|h|r" WORN[18] = nil""")
+    part.handler(None, "PLAYER_EQUIPMENT_CHANGED")
+    check(gear().get(5) == "13169", "you change what you wear: looked at a moment on, not at once")
+    lua.execute("LATER[#LATER]()")
+    worn = gear()
+    check(worn.get(5) == "7000:12751" and 18 not in worn, f"then noted: the new item, and the slot you emptied ({worn.get(5)}, {sorted(worn)})")
+    lua.execute("WORN[5] = 7001 function InCombatLockdown() return true end")
+    part.handler(None, "PLAYER_EQUIPMENT_CHANGED")
+    links = g.LINKS
+    lua.execute("LATER[#LATER]()")
+    check(g.LINKS == links and gear().get(5) == "7000:12751", "in a fight: not read")
+    lua.execute("function InCombatLockdown() return false end")
+    part.handler(None, "PLAYER_REGEN_ENABLED")
+    lua.execute("LATER[#LATER]()")
+    check(gear().get(5) == "7001", f"after it: an item whose link can't be read yet is noted by its item ID ({gear().get(5)})")
+    lua.execute("WORN[3] = 10189")
+    part.handler(None, "PLAYER_EQUIPMENT_CHANGED")
+    lua.execute("LATER[#LATER]()")
+    check(gear().get(3) == "10189:12751", f"the same item with no link to read: noted as it was, its suffix kept ({gear().get(3)})")
+    lua.execute("KEPT_WORN = WORN WORN = {}")
+    part.handler(None, "PLAYER_EQUIPMENT_CHANGED")
+    lua.execute("LATER[#LATER]()")
+    check(gear().get(3) == "10189:12751" and len(gear()) == 5, "the game has nothing to say of any slot (not ready): what was noted stays")
+    lua.execute("""WORN = KEPT_WORN WORN[3] = "|cff1eff00|Hitem:10189::::::::34:1488::1:1:12760:::::::|h[x]|h|r" """)
+    part.handler(None, "BAG_UPDATE_DELAYED")
+    lua.execute("LATER[#LATER]()")
+    check(gear().get(3) == "10189:12760", f"and it is read again at the next look, until it could be ({gear().get(3)})")
+    links = g.LINKS
+    part.handler(None, "BAG_UPDATE_DELAYED")
+    lua.execute("LATER[#LATER]()")
+    check(g.LINKS == links, "once read, the looks at your bags leave it be again")
 
     # the bank, while its window is open
     lua.execute("BAGS[6] = { { 2592, 40 }, { 2589, 100 } } BAGS[15] = { { 4306, 7 } }")

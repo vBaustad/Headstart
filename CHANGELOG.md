@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Characters also notes what each character is wearing**, in Headstart's saved file only, for a tool or script of your own that reads it: nothing new shows in the game. Each item is kept with what tells two greens of one name apart, "of the Bear" from "of the Eagle".
+
 ## 0.12.0
 
 - **Headstart is smaller: the features hardly anyone used are gone.** The Routes tab is gone with the routes themselves: Next route, All routes, This run, the route settings, level pace, Skip quest, releasing at death skips, keeping and buying a route's items, group play and the run log. Also gone: Quest sharing, the class trainer's auto-train, Restock, the bank's Deposit button, Mail to alt, Upgrades (the estimate and the alerts), the Instance tracker, the Death recap, Craftable items, the screenshot at every level, swapping trinkets by an order of your own or when mounted or swimming, the RestedXP skin and Edit Mode outlines. The window has three tabs: QoL, Interface and Character setup. A setting you had on for one of these simply stops; nothing else changes. Headstart Routes, if you have it installed, is no longer read and can be turned off in the AddOn list.

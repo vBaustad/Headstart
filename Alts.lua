@@ -13,9 +13,11 @@
 --   soulbound items, quest items and the hearthstone are never noted. Food, drink and grey items
 --   are noted but not shown (on tooltips or in the window) unless you ask for everything.
 --   What is noted, and when: gold the moment it changes; your bags and currencies a few seconds after
---   the last change of them, however many came, and never in a fight; the bank while its window is
---   open. (Not at the logout: the game has let go of your bags and gold by then.) What one character
---   carries is a short list: item and count.
+--   the last change of them, however many came, and never in a fight; what you wear the same way, at
+--   the login and when you change it; the bank while its window is open. (Not at the logout: the game
+--   has let go of your bags and gold by then.) What one character carries is a short list: item and
+--   count. What it wears is for what reads the saved file (a script of yours): nothing in the game
+--   shows it.
 --   The account's bank (if the game has one) is kept as a character of its own, "Account bank".
 --   Off (it starts so) nothing is noted, read or hooked. Turned off again, what was noted is kept
 --   until you clear it.
@@ -23,7 +25,8 @@
 --   altsTooltip (on unless turned off), altsGold (the money tooltip; on unless turned off), altsAll
 --   (food, drink and grey items shown too; off).
 --   Saved: HeadstartAlts[character] = { name, realm, class, level, faction, money, seen, bags = {
---   [item] = count }, bank = { ... }, bankSeen, cur = { { id, name, qty, icon }, ... } }.
+--   [item] = count }, bank = { ... }, bankSeen, cur = { { id, name, qty, icon }, ... }, gear = {
+--   [slot 1-19] = "item[:bonus...]" } } (see Worn for what the gear's strings hold).
 local ADDON, YR = ...
 
 local ACCOUNT = "*account"      -- the account's bank, as a character of its own
@@ -148,6 +151,52 @@ function YR.AltsNoteBank()
         db[ACCOUNT].bank, db[ACCOUNT].seen = shared, time()
         db[ACCOUNT].server = Server() or db[ACCOUNT].server
     end
+end
+
+-- One worn item, as what reads the saved file needs it: its item ID and then its bonus IDs, smallest first -
+-- "13169", "10189:12751". Forever gives a random suffix as a bonus ID, not in the link's suffix field: bonus list
+-- 12751 is "of the Bandit" and its three stats (itembonus, build 71139), and the suffix field was empty on every
+-- link in the saved files (2026-12-03). So two greens of one item ID read apart. A suffix field that isn't empty
+-- after all is kept too, as "s<id>" after the item ID. Nothing else of the link: no name, colour, enchant or gem.
+local function Worn(link)
+    local s = type(link) == "string" and link:match("item:([%-%d:]+)")
+    if not s then return nil end
+    local f, n = {}, 0
+    for v in (s .. ":"):gmatch("([^:]*):") do n = n + 1 f[n] = v end
+    local id = tonumber(f[1])
+    if not id then return nil end
+    -- the fields after "item:": 1 item, 2 enchant, 3-6 gems, 7 suffix, ..., 13 how many bonus IDs, then those
+    local out = { id }
+    local suffix = tonumber(f[7])
+    if suffix and suffix ~= 0 then out[2] = "s" .. suffix end
+    local bonus = {}
+    for i = 14, 13 + math.min(tonumber(f[13]) or 0, n - 13) do
+        local b = tonumber(f[i])
+        if b then bonus[#bonus + 1] = b end
+    end
+    table.sort(bonus)
+    for _, b in ipairs(bonus) do out[#out + 1] = b end
+    return table.concat(out, ":")
+end
+
+local WORN_SLOTS = 19           -- head (1) to tabard (19)
+--- What this character wears: gear = { [slot] = item } (see Worn). false when the game had nothing to say of any
+--- slot (not ready yet): what was noted stays.
+function YR.AltsNoteGear()
+    local c = Me()
+    local now, any = {}, false
+    for slot = 1, WORN_SLOTS do
+        local item = Worn(GetInventoryItemLink("player", slot))
+        if not item then
+            -- worn, but no link to read: as noted, if it is the same item; else its item ID alone
+            local id = GetInventoryItemID("player", slot)
+            local was = c.gear and c.gear[slot]
+            if id then item = (type(was) == "string" and tonumber(was:match("^%d+")) == id) and was or tostring(id) end
+        end
+        if item then now[slot], any = item, true end
+    end
+    if any then c.gear = now end
+    return any
 end
 
 --- Forget a character (or, with no name, every one of them).
@@ -689,8 +738,10 @@ end
 --   Bags and currencies: a few seconds after the last change, however many changes came, and never
 --   in a fight - one look at your bags for a whole pull's worth of loot.
 --   The bank: while its window is open, the same way.
+--   What you wear: at the login and when it changes, the same way (not at every look at your bags).
 local LATER = 4
 local bankOpen, soon = false, false
+local gearDue = false           -- what you wear is read at the next look
 local function Look()
     soon = false
     if not YR.AltsOn() then return end
@@ -700,6 +751,7 @@ local function Look()
         return
     end
     YR.AltsNote()
+    if gearDue then gearDue = not YR.AltsNoteGear() end     -- nothing to read yet: again at the next look
     if bankOpen then YR.AltsNoteBank() end
     if Draw then Draw() end
 end
@@ -716,6 +768,9 @@ local function Heard(_, event)
         Soon(0.5)
     elseif event == "BANKFRAME_CLOSED" then
         bankOpen = false
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        gearDue = true
+        Soon()
     elseif event == "PLAYER_REGEN_ENABLED" then
         frame:UnregisterEvent("PLAYER_REGEN_ENABLED")
         Soon(1)
@@ -728,6 +783,7 @@ local function Begin(p)
     frame = p.frame
     Hook()
     BagButtons()
+    gearDue = true
     Soon(6)                     -- once, a little after the login
 end
 local function End()
@@ -740,6 +796,7 @@ local declared
 function YR.StartAlts()
     if declared then return end
     declared = true
-    YR.Part(YR.AltsOn, { "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "CURRENCY_DISPLAY_UPDATE", "BANKFRAME_OPENED", "BANKFRAME_CLOSED" },
+    YR.Part(YR.AltsOn, { "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "CURRENCY_DISPLAY_UPDATE", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+        "PLAYER_EQUIPMENT_CHANGED" },
         Heard, { start = Begin, stop = End, again = BagButtons })
 end
