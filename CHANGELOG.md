@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.1
 
 - **Characters also notes what each character is wearing**, in Headstart's saved file only, for a tool or script of your own that reads it: nothing new shows in the game. Each item is kept with what tells two greens of one name apart, "of the Bear" from "of the Eagle".
 
