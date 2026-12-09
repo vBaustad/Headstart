@@ -159,6 +159,7 @@ function YR.WindowList()
         -- (it was three clicks deep: Character setup, Interface, the third row)
         Add(YS.SaveInterface ~= nil, "Save interface", function() YS:SaveInterface() end)
     end
+    Add(true, "Gear for sims", function() if YR.LoadWindow() then YR.SimExportShow() end end)
     Add(true, "Settings", function() YR:ToggleSettings() end)
     Add(true, "Headstart tour", function() if YR.LoadWindow() then YR.WelcomeShow() end end)
     return out

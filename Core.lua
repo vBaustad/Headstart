@@ -710,6 +710,9 @@ SlashCmdList.HEADSTART = function(msg)
         YR.ChatLogToggle()
     elseif cmd == "gear" then
         YR.UseGearSet(arg)
+    elseif cmd == "sim" or cmd == "sims" then
+        -- what you wear and have, as a text for WoWSims or a BiS list (the code for it is in the window's addon)
+        if YR.LoadWindow() then YR.SimExportShow() end
     elseif cmd == "move" or cmd == "arrange" then
         YR.ArrangeToggle()
     elseif cmd == "questitems" or cmd == "qi" then
@@ -736,7 +739,7 @@ SlashCmdList.HEADSTART = function(msg)
             .. " /headstart camp (unlock|lock|always|debug) - the campfire icon;"
             .. " /headstart inv - invite your target; /headstart leave - leave the group; /headstart plan - plan your bars;"
             .. " /headstart trainer - what's new at the trainer; /headstart splits on|off|reset - the level splits;"
-            .. " /headstart chat - the chat log; /headstart loot - the loot log; /headstart farm - gold farm on or off (/headstart farm pause, /headstart farm reset, /headstart farm log); /headstart perf - what Headstart costs, measured by the game; /headstart alts - your other characters' bags, bank, gold and currencies (/headstart gold: just the gold); /headstart profile [name] - switch this character to another of the class's profiles; /headstart macro - the macro helper: your class's usual macros made by ticking boxes; /headstart start - the tour of Headstart's window; /headstart transfer - your settings as a text, to move them to another install; /headstart putback - put back everything Headstart changed (asks first); /headstart way 45 62 - a map pin there (/headstart way alone takes it away); /headstart way log - what the world marker followed and why; /headstart range - how far your target is, and how that was told; /headstart track on|off - Find Herbs and Find Minerals taking turns on the minimap; /headstart pins clear - take the minimap node pins away; /headstart cd - your profession cooldowns (Salt Shaker, Mooncloth, transmutes) on screen")
+            .. " /headstart chat - the chat log; /headstart loot - the loot log; /headstart farm - gold farm on or off (/headstart farm pause, /headstart farm reset, /headstart farm log); /headstart perf - what Headstart costs, measured by the game; /headstart alts - your other characters' bags, bank, gold and currencies (/headstart gold: just the gold); /headstart profile [name] - switch this character to another of the class's profiles; /headstart macro - the macro helper: your class's usual macros made by ticking boxes; /headstart start - the tour of Headstart's window; /headstart transfer - your settings as a text, to move them to another install; /headstart sim - your gear, bags and bank as a text for WoWSims or a BiS list; /headstart putback - put back everything Headstart changed (asks first); /headstart way 45 62 - a map pin there (/headstart way alone takes it away); /headstart way log - what the world marker followed and why; /headstart range - how far your target is, and how that was told; /headstart track on|off - Find Herbs and Find Minerals taking turns on the minimap; /headstart pins clear - take the minimap node pins away; /headstart cd - your profession cooldowns (Salt Shaker, Mooncloth, transmutes) on screen")
     else
         YR:ToggleWindow()
     end

@@ -82,6 +82,7 @@ In a beta client the top of All features says this too, with a button to the win
 | `/headstart way 45 62` | A map pin there in your zone (`/headstart way` alone takes it away) |
 | `/hs move` | Arrange what is on your screen |
 | `/headstart transfer` | Your settings as a text, to take to another install |
+| `/headstart sim` | Your gear, with its enchants, and the gear in your bags and bank as one text for WoWSims or a BiS list |
 | `/ysetup undo`, `/ysetup undo first` | Character setup: the last change undone; the bars as they were before Headstart |
 
 ## Other addons

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Gear for sims (new).** Your worn gear with its enchants, and the gear in your bags and bank, as one text to paste into WoWSims' addon import or a BiS list. Open it with `/headstart sim` or from the minimap button's menu. To add your bank, open it while the window is open; it is remembered for next time.
+
 ## 0.12.1
 
 - **Characters also notes what each character is wearing**, in Headstart's saved file only, for a tool or script of your own that reads it: nothing new shows in the game. Each item is kept with what tells two greens of one name apart, "of the Bear" from "of the Eagle".

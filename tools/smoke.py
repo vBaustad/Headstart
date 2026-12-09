@@ -1571,6 +1571,9 @@ bad += smoke_arrange.run()
 import smoke_transfer
 bad += smoke_transfer.run()
 
+import smoke_simexport
+bad += smoke_simexport.run()
+
 # The camp HUD (its own fake API)
 import smoke_camp
 bad += smoke_camp.run()
