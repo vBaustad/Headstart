@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.2
 
 - **Gear for sims (new).** Your worn gear with its enchants, and the gear in your bags and bank, as one text to paste into WoWSims' addon import or a BiS list. Open it with `/headstart sim` or from the minimap button's menu. To add your bank, open it while the window is open; it is remembered for next time.
 
